@@ -46,7 +46,6 @@ from result import (
 
 # Where a checkout keeps its list of skill sources.
 MANIFEST = Path("scripts") / "third-party-skills.json"
-DEFAULT_MANIFEST = DEFAULT_CHECKOUT / MANIFEST
 MANIFEST_FIELDS = frozenset(
     {"name", "description", "repository", "branch", "checkout", "skills", "except"}
 )

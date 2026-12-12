@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 from borrow_skills import (
-    DEFAULT_MANIFEST,
+    MANIFEST,
     CloneError,
     IgnoreFile,
     IgnoreFileError,
@@ -20,6 +20,7 @@ from borrow_skills import (
     parse_manifest,
     run,
 )
+from checkout import DEFAULT_CHECKOUT
 
 ARCHIFY_URL = "git@example.com:someone/archify.git"
 POCOCK_URL = "git@example.com:someone/skills.git"
@@ -1573,7 +1574,7 @@ class TestCommandLine:
 
 
 def test_manifest_shipped_with_the_repository_can_be_used(home: Path) -> None:
-    sources = parse_manifest(DEFAULT_MANIFEST.read_text(), home)
+    sources = parse_manifest((DEFAULT_CHECKOUT / MANIFEST).read_text(), home)
 
     assert sources
     assert all(source.checkout.is_relative_to(home) for source in sources)
