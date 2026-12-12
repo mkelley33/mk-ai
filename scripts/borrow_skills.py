@@ -33,7 +33,7 @@ from checkout import (
     SHARED_HOME,
     SKILL_FILE,
     SKILLS_FOLDER,
-    primary_checkout_for,
+    worktree_refusal,
 )
 from links import Link, LinkState, inspect_link
 
@@ -589,13 +589,9 @@ def run(
         links would be created where no agent home looks and would vanish with
         the worktree. A manifest that cannot be read or used is refused too.
     """
-    primary_checkout = primary_checkout_for(checkout)
-    if primary_checkout is not None:
-        return _refuse(
-            report,
-            f"Refusing to run from a linked worktree: {checkout}",
-            (f"Run it from the primary checkout instead: {primary_checkout}",),
-        )
+    refusal = worktree_refusal(checkout)
+    if refusal:
+        return _refuse(report, refusal[0], refusal[1:])
     try:
         text = manifest.read_text(encoding="utf-8")
     except OSError as error:

@@ -24,8 +24,8 @@ from checkout import (
     EXIT_REFUSED,
     SHARED_HOME,
     SKILLS_FOLDER,
-    primary_checkout_for,
     skill_names,
+    worktree_refusal,
 )
 from links import Link, LinkState, inspect_link
 
@@ -237,15 +237,9 @@ def run(
         is refused in every mode, because its links would break once the
         worktree is removed.
     """
-    primary_checkout = primary_checkout_for(checkout)
-    if primary_checkout is not None:
-        return Result(
-            EXIT_REFUSED,
-            (
-                f"Refusing to run from a linked worktree: {checkout}",
-                f"Run it from the primary checkout instead: {primary_checkout}",
-            ),
-        )
+    refusal = worktree_refusal(checkout)
+    if refusal:
+        return Result(EXIT_REFUSED, refusal)
     if unlink:
         return unlink_agent_files(checkout, home, dry_run=dry_run)
     return link_agent_files(checkout, home, dry_run=dry_run)

@@ -44,6 +44,27 @@ def primary_checkout_for(checkout: Path) -> Path | None:
     return None
 
 
+def worktree_refusal(checkout: Path) -> tuple[str, ...]:
+    """Say why a script will not run from ``checkout``, if it must not.
+
+    A link into a linked worktree breaks once the worktree is removed, and a
+    link created inside one is where no agent home looks.
+
+    Args:
+        checkout: The root folder of the checkout the script belongs to.
+
+    Returns:
+        The lines to report, or none when ``checkout`` is a primary checkout.
+    """
+    primary_checkout = primary_checkout_for(checkout)
+    if primary_checkout is None:
+        return ()
+    return (
+        f"Refusing to run from a linked worktree: {checkout}",
+        f"Run it from the primary checkout instead: {primary_checkout}",
+    )
+
+
 def skill_names(checkout: Path) -> tuple[str, ...]:
     """List the skills in ``checkout``: folders that hold a skill file."""
     skills = checkout / SHARED_HOME / SKILLS_FOLDER
