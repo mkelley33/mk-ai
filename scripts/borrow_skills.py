@@ -23,7 +23,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path, PurePosixPath
-from typing import Protocol
+from typing import Protocol, Self
 
 from checkout import (
     DEFAULT_CHECKOUT,
@@ -84,6 +84,48 @@ class Git(Protocol):
 
 
 @dataclass(frozen=True)
+class SkillsEntry:
+    """One entry of a skill source's skills: a skill folder, or all in a folder.
+
+    Attributes:
+        written: The entry as the manifest wrote it, used in reports.
+        folder: A path inside the checkout: the skill folder itself, or the
+            folder whose skill folders are meant.
+        every_folder_inside: Whether the entry stands for each skill folder
+            directly inside ``folder``, not for ``folder`` itself.
+    """
+
+    written: str
+    folder: PurePosixPath
+    every_folder_inside: bool
+
+    @classmethod
+    def parse(cls, written: object) -> Self:
+        """Read one entry: a folder inside the checkout, or ``folder/*``.
+
+        Args:
+            written: The entry as the manifest wrote it.
+
+        Returns:
+            The entry, knowing which of the two kinds it is.
+
+        Raises:
+            ManifestError: If it is not a path that stays inside the checkout,
+                or has a star anywhere but as its whole last part.
+        """
+        if not isinstance(written, str):
+            raise ManifestError(f"{written!r} is not a path inside the checkout")
+        path = PurePosixPath(written)
+        if not path.parts or path.is_absolute() or ".." in path.parts:
+            raise ManifestError(f"{written!r} is not a path inside the checkout")
+        every_folder_inside = path.name == ANY_FOLDER
+        folder = path.parent if every_folder_inside else path
+        if ANY_FOLDER in str(folder):
+            raise ManifestError(f"{written!r} may only end in '/{ANY_FOLDER}'")
+        return cls(written, folder, every_folder_inside)
+
+
+@dataclass(frozen=True)
 class SkillSource:
     """A third-party repository, and which of its folders are skills to borrow.
 
@@ -92,7 +134,7 @@ class SkillSource:
         repository: The URL its checkout is cloned from.
         branch: The branch to check out.
         checkout: The folder its clone lives in.
-        skills: Paths inside the checkout: a skill folder, or ``folder/*``.
+        skills: Which folders of the checkout are the skills to borrow.
         excluded: Names of skill folders to leave out of what ``skills`` matches.
     """
 
@@ -100,7 +142,7 @@ class SkillSource:
     repository: str
     branch: str
     checkout: Path
-    skills: tuple[str, ...]
+    skills: tuple[SkillsEntry, ...]
     excluded: tuple[str, ...] = ()
 
 
@@ -159,22 +201,12 @@ def _checkout_path(written: str, home: Path, where: str) -> Path:
     return path
 
 
-def _is_pattern(skills_entry: str) -> bool:
-    """Tell whether a skills entry names every folder inside another folder."""
-    return PurePosixPath(skills_entry).name == ANY_FOLDER
-
-
-def _skills_entry(written: object, where: str) -> str:
-    """Check one skills entry: a folder inside the checkout, or ``folder/*``."""
-    if not isinstance(written, str):
-        raise ManifestError(f"{where}: {written!r} is not a path inside the checkout")
-    path = PurePosixPath(written)
-    if not path.parts or path.is_absolute() or ".." in path.parts:
-        raise ManifestError(f"{where}: {written!r} is not a path inside the checkout")
-    starred = [part for part in path.parts if ANY_FOLDER in part]
-    if starred and (starred != [ANY_FOLDER] or not _is_pattern(written)):
-        raise ManifestError(f"{where}: {written!r} may only end in '/{ANY_FOLDER}'")
-    return written
+def _skills_entries(written: Sequence[object], where: str) -> tuple[SkillsEntry, ...]:
+    """Read a manifest entry's skills, naming the entry in any complaint."""
+    try:
+        return tuple(SkillsEntry.parse(entry) for entry in written)
+    except ManifestError as error:
+        raise ManifestError(f"{where}: {error}") from error
 
 
 def _excluded_names(written: object, where: str) -> tuple[str, ...]:
@@ -212,7 +244,7 @@ def _skill_source(entry: object, position: int, home: Path) -> SkillSource:
         repository=_required_text(entry, "repository", where),
         branch=_required_text(entry, "branch", where),
         checkout=_checkout_path(_required_text(entry, "checkout", where), home, where),
-        skills=tuple(_skills_entry(written, where) for written in skills),
+        skills=_skills_entries(skills, where),
         excluded=_excluded_names(entry.get("except", []), where),
     )
 
@@ -282,27 +314,25 @@ def _holds_skill(folder: Path) -> bool:
     return any((folder / name).is_file() for name in SKILL_FILES)
 
 
-def _matching_folders(source: SkillSource, skills_entry: str) -> tuple[Path, ...]:
+def _matching_folders(source: SkillSource, entry: SkillsEntry) -> tuple[Path, ...]:
     """List the skill folders one skills entry names in a cloned checkout."""
-    path = source.checkout / skills_entry
-    if not _is_pattern(skills_entry):
-        return (path,) if _holds_skill(path) else ()
-    if not path.parent.is_dir():
+    folder = source.checkout / entry.folder
+    if not entry.every_folder_inside:
+        return (folder,) if _holds_skill(folder) else ()
+    if not folder.is_dir():
         return ()
-    return tuple(
-        sorted(child for child in path.parent.iterdir() if _holds_skill(child))
-    )
+    return tuple(sorted(child for child in folder.iterdir() if _holds_skill(child)))
 
 
 def _skill_folders(source: SkillSource) -> _SkillFolders:
     """Find the skill folders a skill source offers. Its checkout must exist."""
     matched: list[Path] = []
     unmatched: list[str] = []
-    for skills_entry in source.skills:
-        matches = _matching_folders(source, skills_entry)
+    for entry in source.skills:
+        matches = _matching_folders(source, entry)
         matched.extend(matches)
         if not matches:
-            unmatched.append(skills_entry)
+            unmatched.append(entry.written)
     # Two entries can name one folder; it is still one skill.
     distinct = tuple(dict.fromkeys(matched))
     return _SkillFolders(
@@ -448,9 +478,9 @@ class _Borrowing:
                 for folder in folders.left_out
             ),
             *(
-                f"would link: {skills_entry!r} from {source.checkout} once cloned"
+                f"would link: {entry.written!r} from {source.checkout} once cloned"
                 for source in self.unread
-                for skills_entry in source.skills
+                for entry in source.skills
             ),
             *(
                 f"{ignored}: {pattern} in {self.ignore_file.path}"

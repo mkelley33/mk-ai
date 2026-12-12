@@ -3,13 +3,14 @@
 import json
 import os
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 from borrow_skills import (
     CloneError,
     IgnoreFile,
     ManifestError,
+    SkillsEntry,
     SkillSource,
     SubprocessGit,
     borrow_skills,
@@ -75,7 +76,7 @@ def source(
         repository=repository,
         branch=branch,
         checkout=home / "foss" / name,
-        skills=skills,
+        skills=tuple(SkillsEntry.parse(written) for written in skills),
         excluded=excluded,
     )
 
@@ -185,8 +186,36 @@ class TestParsingTheManifest:
                 repository=ARCHIFY_URL,
                 branch="main",
                 checkout=home / "foss" / "archify-skills",
-                skills=("archify",),
+                skills=(
+                    SkillsEntry(
+                        "archify", PurePosixPath("archify"), every_folder_inside=False
+                    ),
+                ),
             ),
+        )
+
+    def test_entry_ending_in_a_star_means_every_skill_folder_inside(
+        self, home: Path
+    ) -> None:
+        entry = self.entry(skills=["skills/engineering/*"])
+
+        sources = parse_manifest(json.dumps([entry]), home)
+
+        assert sources[0].skills == (
+            SkillsEntry(
+                "skills/engineering/*",
+                PurePosixPath("skills/engineering"),
+                every_folder_inside=True,
+            ),
+        )
+
+    def test_lone_star_means_every_skill_folder_at_the_checkout_root(
+        self, home: Path
+    ) -> None:
+        sources = parse_manifest(json.dumps([self.entry(skills=["*"])]), home)
+
+        assert sources[0].skills == (
+            SkillsEntry("*", PurePosixPath("."), every_folder_inside=True),
         )
 
     def test_absolute_checkout_is_kept_as_written(
