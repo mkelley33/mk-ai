@@ -93,6 +93,16 @@ class TestConflicts:
 
         assert plan.conflicts == (f"{place / 'a'} is a link to {elsewhere}",)
 
+    def test_link_to_somewhere_else_spelled_relatively_is_a_conflict(
+        self, place: Path, source: Path, tmp_path: Path
+    ) -> None:
+        (tmp_path / "elsewhere").mkdir()
+        (place / "a").symlink_to(Path("..") / "elsewhere")
+
+        plan = plan_links([Link(place / "a", source)])
+
+        assert plan.conflicts == (f"{place / 'a'} is a link to ../elsewhere",)
+
     def test_file_where_a_folder_above_the_destination_belongs_is_a_conflict(
         self, place: Path, source: Path
     ) -> None:
@@ -137,6 +147,50 @@ class TestConflicts:
             f"conflict: {place / 'a'} is a file",
             f"conflict: {place / 'b'} is a directory",
         )
+
+
+class TestLinksInPlace:
+    """Recognising a link that already leads where it should."""
+
+    def test_link_spelled_relatively_to_its_target_is_in_place(
+        self, place: Path, source: Path
+    ) -> None:
+        (place / "a").symlink_to(Path("..") / "source")
+
+        plan = plan_links([Link(place / "a", source)])
+
+        assert plan.conflicts == ()
+        assert plan.lines(dry_run=False) == (
+            f"already linked: {place / 'a'} -> {source}",
+        )
+
+    def test_link_that_reaches_its_target_through_another_link_is_in_place(
+        self, place: Path, source: Path, tmp_path: Path
+    ) -> None:
+        (tmp_path / "alias").symlink_to(source)
+        (place / "a").symlink_to(tmp_path / "alias")
+
+        plan = plan_links([Link(place / "a", source)])
+
+        assert plan.conflicts == ()
+
+    def test_link_in_place_under_another_spelling_is_left_as_it_was_made(
+        self, place: Path, source: Path
+    ) -> None:
+        (place / "a").symlink_to(Path("..") / "source")
+
+        create_links(plan_links([Link(place / "a", source)]))
+
+        assert (place / "a").readlink() == Path("..") / "source"
+
+    def test_link_to_a_target_that_is_gone_is_still_in_place(
+        self, place: Path, tmp_path: Path
+    ) -> None:
+        (place / "a").symlink_to(Path("..") / "gone")
+
+        plan = plan_links([Link(place / "a", tmp_path / "gone")])
+
+        assert plan.conflicts == ()
 
 
 class TestCreating:

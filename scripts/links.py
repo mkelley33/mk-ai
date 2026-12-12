@@ -1,9 +1,9 @@
 """Symbolic links that are created all together or not at all.
 
 A link is never created over something else. Planning a set of links says, for
-each one, whether its destination is free, already holds that very link, or is
-blocked, and by what, without creating anything. A plan with a conflict is
-refused whole; a plan without one can be carried out and reported.
+each one, whether its destination is free, already holds a link that leads to
+its target, or is blocked, and by what, without creating anything. A plan with
+a conflict is refused whole; a plan without one can be carried out and reported.
 """
 
 from collections.abc import Sequence
@@ -47,6 +47,19 @@ def _blocking_ancestor(destination: Path) -> Path | None:
     return None
 
 
+def _leads_to(destination: Path, target: Path) -> bool:
+    """Tell whether the link at ``destination`` leads to ``target``.
+
+    A link made by hand can spell its target another way, such as relative to
+    its own folder. It is in place all the same, so both ends are followed to
+    where they really are before they are compared.
+    """
+    stored = destination.readlink()
+    if stored == target:
+        return True
+    return (destination.parent / stored).resolve() == target.resolve()
+
+
 def inspect_link(link: Link) -> Inspection:
     """Report whether ``link`` is missing, already in place, or blocked."""
     destination = link.destination
@@ -54,11 +67,12 @@ def inspect_link(link: Link) -> Inspection:
     if ancestor is not None:
         return Inspection(link, LinkState.BLOCKED, f"{ancestor} is not a directory")
     if destination.is_symlink():
-        stored = destination.readlink()
-        if stored == link.target:
+        if _leads_to(destination, link.target):
             return Inspection(link, LinkState.LINKED)
         return Inspection(
-            link, LinkState.BLOCKED, f"{destination} is a link to {stored}"
+            link,
+            LinkState.BLOCKED,
+            f"{destination} is a link to {destination.readlink()}",
         )
     if destination.is_dir():
         return Inspection(link, LinkState.BLOCKED, f"{destination} is a directory")
