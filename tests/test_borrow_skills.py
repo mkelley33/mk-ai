@@ -1,0 +1,858 @@
+"""Tests for borrowing third-party skills from their skill sources."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from borrow_skills import (
+    CloneError,
+    ManifestError,
+    SkillSource,
+    SubprocessGit,
+    borrow_skills,
+    ignore_text_with,
+    parse_manifest,
+    run,
+)
+
+ARCHIFY_URL = "git@example.com:someone/archify.git"
+POCOCK_URL = "git@example.com:someone/skills.git"
+CLONE_SECONDS = 2.0
+IGNORE_HEADER = "# Locally symlinked third-party skills"
+
+
+class FakeClock:
+    """A clock that only moves when a test moves it."""
+
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class FakeGit:
+    """An in-memory stand-in for git that builds a checkout's folders on clone."""
+
+    def __init__(self, clock: FakeClock, repositories: dict[str, tuple[str, ...]]):
+        self._clock = clock
+        self._repositories = repositories
+        self.origins: dict[Path, str] = {}
+        self.clones: list[tuple[str, str, Path]] = []
+
+    def origin_of(self, checkout: Path) -> str | None:
+        return self.origins.get(checkout)
+
+    def clone(self, repository: str, branch: str, checkout: Path) -> None:
+        self._clock.now += CLONE_SECONDS
+        if repository not in self._repositories:
+            raise CloneError(f"repository {repository} not found")
+        for skill in self._repositories[repository]:
+            add_skill(checkout / skill)
+        self.origins[checkout] = repository
+        self.clones.append((repository, branch, checkout))
+
+
+def add_skill(folder: Path, skill_file: str = "SKILL.md") -> None:
+    """Create ``folder`` as a skill folder holding ``skill_file``."""
+    folder.mkdir(parents=True)
+    (folder / skill_file).write_text(f"# {folder.name}\n")
+
+
+def source(
+    home: Path, name: str, repository: str, *skills: str, branch: str = "main"
+) -> SkillSource:
+    """Build a skill source whose checkout sits under ``home``."""
+    return SkillSource(
+        name=name,
+        repository=repository,
+        branch=branch,
+        checkout=home / "foss" / name,
+        skills=skills,
+    )
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> Path:
+    """A fake primary checkout holding one skill of its own."""
+    root = tmp_path / "checkout"
+    add_skill(root / ".agents" / "skills" / "mk-pr")
+    (root / ".git").mkdir()
+    return root
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    """An empty fake home folder."""
+    folder = tmp_path / "home"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def git(clock: FakeClock) -> FakeGit:
+    """A fake git that knows two repositories."""
+    return FakeGit(
+        clock,
+        {
+            ARCHIFY_URL: ("archify",),
+            POCOCK_URL: ("skills/engineering/tdd", "skills/engineering/triage"),
+        },
+    )
+
+
+@pytest.fixture
+def archify(home: Path) -> SkillSource:
+    return source(home, "archify", ARCHIFY_URL, "archify")
+
+
+@pytest.fixture
+def pocock(home: Path) -> SkillSource:
+    return source(home, "matt-pocock", POCOCK_URL, "skills/engineering/*")
+
+
+class Borrowing:
+    """Runs borrowing against one fake checkout, collecting what it reports."""
+
+    def __init__(self, checkout: Path, git: FakeGit, clock: FakeClock) -> None:
+        self.checkout = checkout
+        self.git = git
+        self.clock = clock
+        self.lines: list[str] = []
+
+    def __call__(self, *sources: SkillSource, dry_run: bool = False) -> int:
+        self.lines.clear()
+        return borrow_skills(
+            self.checkout,
+            sources,
+            self.git,
+            dry_run=dry_run,
+            clock=self.clock,
+            report=self.lines.append,
+        )
+
+    def skill(self, name: str) -> Path:
+        """The path a borrowed skill named ``name`` is linked at."""
+        return self.checkout / ".agents" / "skills" / name
+
+    def borrowed(self) -> list[str]:
+        """The names of the skills that are linked into the checkout."""
+        skills = self.checkout / ".agents" / "skills"
+        return sorted(path.name for path in skills.iterdir() if path.is_symlink())
+
+    def ignore_file(self) -> Path:
+        return self.checkout / ".gitignore"
+
+
+@pytest.fixture
+def borrow(checkout: Path, git: FakeGit, clock: FakeClock) -> Borrowing:
+    return Borrowing(checkout, git, clock)
+
+
+class TestParsingTheManifest:
+    """Reading the list of skill sources."""
+
+    def entry(self, **changes: object) -> dict[str, object]:
+        """Build a valid manifest entry, with ``changes`` applied."""
+        return {
+            "name": "archify",
+            "description": "Diagrams",
+            "repository": ARCHIFY_URL,
+            "branch": "main",
+            "checkout": "~/foss/archify-skills",
+            "skills": ["archify"],
+        } | changes
+
+    def test_entry_becomes_a_skill_source(self, home: Path) -> None:
+        sources = parse_manifest(json.dumps([self.entry()]), home)
+
+        assert sources == (
+            SkillSource(
+                name="archify",
+                repository=ARCHIFY_URL,
+                branch="main",
+                checkout=home / "foss" / "archify-skills",
+                skills=("archify",),
+            ),
+        )
+
+    def test_absolute_checkout_is_kept_as_written(
+        self, home: Path, tmp_path: Path
+    ) -> None:
+        elsewhere = tmp_path / "elsewhere"
+
+        sources = parse_manifest(
+            json.dumps([self.entry(checkout=str(elsewhere))]), home
+        )
+
+        assert sources[0].checkout == elsewhere
+
+    def test_description_is_optional(self, home: Path) -> None:
+        entry = self.entry()
+        del entry["description"]
+
+        assert len(parse_manifest(json.dumps([entry]), home)) == 1
+
+    def test_empty_manifest_has_no_skill_sources(self, home: Path) -> None:
+        assert parse_manifest("[]", home) == ()
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("{not json", "not valid JSON"),
+            ('{"name": "archify"}', "must be a list"),
+            ('["archify"]', "must be an object"),
+        ],
+    )
+    def test_malformed_manifest_is_rejected(
+        self, home: Path, text: str, expected: str
+    ) -> None:
+        with pytest.raises(ManifestError, match=expected):
+            parse_manifest(text, home)
+
+    @pytest.mark.parametrize(
+        ("changes", "expected"),
+        [
+            ({"target": ".agents/skills/archify"}, "unknown field 'target'"),
+            ({"name": ""}, "'name' must be a non-empty string"),
+            ({"repository": 7}, "'repository' must be a non-empty string"),
+            ({"branch": None}, "'branch' must be a non-empty string"),
+            ({"description": 7}, "'description' must be a string"),
+            ({"checkout": "foss/archify"}, "'checkout' must be an absolute path"),
+            ({"skills": []}, "'skills' must be a non-empty list"),
+            ({"skills": "archify"}, "'skills' must be a non-empty list"),
+            ({"skills": [""]}, "is not a path inside the checkout"),
+            ({"skills": ["/etc"]}, "is not a path inside the checkout"),
+            ({"skills": ["../other"]}, "is not a path inside the checkout"),
+            ({"skills": ["skills/*/tdd"]}, "may only end in '/\\*'"),
+            ({"skills": ["skills/eng*"]}, "may only end in '/\\*'"),
+        ],
+    )
+    def test_invalid_entry_is_rejected(
+        self, home: Path, changes: dict[str, object], expected: str
+    ) -> None:
+        with pytest.raises(ManifestError, match=expected):
+            parse_manifest(json.dumps([self.entry(**changes)]), home)
+
+    def test_missing_field_is_rejected(self, home: Path) -> None:
+        entry = self.entry()
+        del entry["repository"]
+
+        with pytest.raises(ManifestError, match="'repository' must be a non-empty"):
+            parse_manifest(json.dumps([entry]), home)
+
+    def test_error_names_the_entry(self, home: Path) -> None:
+        entries = [self.entry(), self.entry(name="second", skills=[])]
+
+        with pytest.raises(ManifestError, match="entry 2"):
+            parse_manifest(json.dumps(entries), home)
+
+    def test_two_sources_with_one_name_are_rejected(self, home: Path) -> None:
+        entries = [self.entry(), self.entry()]
+
+        with pytest.raises(ManifestError, match="more than one.*'archify'"):
+            parse_manifest(json.dumps(entries), home)
+
+
+class TestBorrowing:
+    """Borrowing skills into a checkout that has borrowed nothing yet."""
+
+    def test_missing_checkout_is_cloned_from_its_repository_and_branch(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        develop = source(home, "archify", ARCHIFY_URL, "archify", branch="develop")
+
+        exit_code = borrow(develop)
+
+        assert exit_code == 0
+        assert borrow.git.clones == [(ARCHIFY_URL, "develop", develop.checkout)]
+
+    def test_named_skill_folder_is_linked_to_the_source_checkout(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow(archify)
+
+        link = borrow.skill("archify")
+        assert link.is_symlink()
+        assert link.readlink() == archify.checkout / "archify"
+        assert (link / "SKILL.md").read_text() == "# archify\n"
+
+    def test_pattern_links_every_skill_folder_it_matches(
+        self, borrow: Borrowing, pocock: SkillSource
+    ) -> None:
+        borrow(pocock)
+
+        assert borrow.borrowed() == ["tdd", "triage"]
+
+    def test_pattern_skips_what_is_not_a_skill_folder(
+        self, borrow: Borrowing, pocock: SkillSource
+    ) -> None:
+        engineering = pocock.checkout / "skills" / "engineering"
+        borrow.git.origins[pocock.checkout] = POCOCK_URL
+        add_skill(engineering / "tdd")
+        (engineering / "README.md").write_text("# Engineering\n")
+        (engineering / "notes").mkdir()
+
+        borrow(pocock)
+
+        assert borrow.borrowed() == ["tdd"]
+
+    def test_pattern_links_a_disabled_skill_so_it_can_be_enabled_later(
+        self, borrow: Borrowing, pocock: SkillSource
+    ) -> None:
+        engineering = pocock.checkout / "skills" / "engineering"
+        borrow.git.origins[pocock.checkout] = POCOCK_URL
+        add_skill(engineering / "pr", skill_file="SKILL_DISABLED.md")
+
+        borrow(pocock)
+
+        assert borrow.borrowed() == ["pr"]
+
+    def test_pattern_for_the_checkout_root_links_its_skill_folders(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        rooted = source(home, "archify", ARCHIFY_URL, "*")
+
+        borrow(rooted)
+
+        assert borrow.borrowed() == ["archify"]
+
+    def test_every_source_is_borrowed_in_one_run(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["archify", "tdd", "triage"]
+
+    def test_existing_checkout_of_the_repository_is_not_cloned_again(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 0
+        assert borrow.git.clones == []
+        assert borrow.borrowed() == ["archify"]
+
+    def test_borrowing_again_changes_nothing(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        borrow(archify, pocock)
+        ignored = borrow.ignore_file().read_text()
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 0
+        assert len(borrow.git.clones) == 2
+        assert borrow.borrowed() == ["archify", "tdd", "triage"]
+        assert borrow.ignore_file().read_text() == ignored
+
+    def test_no_sources_is_a_successful_run_that_borrows_nothing(
+        self, borrow: Borrowing
+    ) -> None:
+        exit_code = borrow()
+
+        assert exit_code == 0
+        assert borrow.borrowed() == []
+        assert not borrow.ignore_file().exists()
+
+
+class TestReporting:
+    """What a run prints while it works and when it finishes."""
+
+    def test_reports_the_full_paths_of_each_link_and_its_source(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow(archify)
+
+        link = borrow.skill("archify")
+        assert f"linked: {link} -> {archify.checkout / 'archify'}" in borrow.lines
+
+    def test_reports_links_already_in_place(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow(archify)
+
+        borrow(archify)
+
+        link = borrow.skill("archify")
+        assert (
+            f"already linked: {link} -> {archify.checkout / 'archify'}" in borrow.lines
+        )
+
+    def test_counts_each_source_as_a_step_before_cloning_it(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        borrow(archify, pocock)
+
+        assert borrow.lines[0] == (
+            f"[1/2] archify: cloning {ARCHIFY_URL} into {archify.checkout}"
+        )
+        assert (
+            f"[2/2] matt-pocock: cloning {POCOCK_URL} into {pocock.checkout}"
+            in borrow.lines
+        )
+
+    def test_reports_how_long_each_clone_took(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow(archify)
+
+        assert "[1/1] archify: cloned in 2.0s" in borrow.lines
+
+    def test_reports_a_checkout_that_was_already_cloned(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+
+        borrow(archify)
+
+        assert f"[1/1] archify: already cloned at {archify.checkout}" in borrow.lines
+
+    def test_reports_the_total_elapsed_time_last_but_one(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        borrow(archify, pocock)
+
+        assert borrow.lines[-2] == "Borrowed 3 skills from 2 skill sources in 4.0s."
+
+    def test_ends_by_pointing_at_linking(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow(archify)
+
+        assert "scripts/link_agent_files.py" in borrow.lines[-1]
+
+
+class TestIgnoring:
+    """Keeping borrowed skills out of git."""
+
+    def test_each_link_is_added_to_the_ignore_file(
+        self, borrow: Borrowing, pocock: SkillSource
+    ) -> None:
+        borrow(pocock)
+
+        ignored = borrow.ignore_file().read_text().splitlines()
+        assert ".agents/skills/tdd" in ignored
+        assert ".agents/skills/triage" in ignored
+
+    def test_reports_each_path_it_ignores(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow(archify)
+
+        assert (
+            f"ignored: .agents/skills/archify in {borrow.ignore_file()}" in borrow.lines
+        )
+
+    def test_existing_ignore_rules_are_kept(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.ignore_file().write_text(".venv/\n*.log\n")
+
+        borrow(archify)
+
+        assert borrow.ignore_file().read_text().startswith(".venv/\n*.log\n")
+
+
+class TestIgnoreText:
+    """Adding ignore patterns to the text of an ignore file."""
+
+    def test_empty_text_gets_a_header_and_the_patterns(self) -> None:
+        text = ignore_text_with("", [".agents/skills/tdd"])
+
+        assert text.splitlines()[0].startswith(IGNORE_HEADER)
+        assert text.endswith("\n.agents/skills/tdd\n")
+
+    def test_patterns_join_the_existing_block_of_borrowed_skills(self) -> None:
+        before = f"{IGNORE_HEADER}\n.agents/skills/archify\n\n.venv/\n"
+
+        text = ignore_text_with(before, [".agents/skills/tdd"])
+
+        assert text == (
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n.agents/skills/tdd\n\n.venv/\n"
+        )
+
+    def test_text_without_a_block_gets_one_at_the_end(self) -> None:
+        text = ignore_text_with(".venv/\n", [".agents/skills/tdd"])
+
+        assert text.startswith(".venv/\n\n")
+        assert text.count(IGNORE_HEADER) == 1
+        assert text.endswith(".agents/skills/tdd\n")
+
+    def test_text_without_a_final_newline_keeps_its_last_rule_intact(self) -> None:
+        text = ignore_text_with(".venv/", [".agents/skills/tdd"])
+
+        assert ".venv/\n" in text
+        assert text.endswith(".agents/skills/tdd\n")
+
+    def test_pattern_already_present_is_not_added_again(self) -> None:
+        before = f"{IGNORE_HEADER}\n.agents/skills/tdd\n"
+
+        assert ignore_text_with(before, [".agents/skills/tdd"]) == before
+
+    def test_no_patterns_leaves_the_text_alone(self) -> None:
+        assert ignore_text_with(".venv/\n", []) == ".venv/\n"
+
+
+class TestRefusing:
+    """Runs that must change nothing."""
+
+    def test_folder_that_is_not_a_checkout_blocks_every_source(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        pocock.checkout.mkdir(parents=True)
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+        assert borrow.borrowed() == []
+        assert any(
+            line.startswith("conflict:") and str(pocock.checkout) in line
+            for line in borrow.lines
+        )
+
+    def test_checkout_of_another_repository_is_a_conflict(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = "git@example.com:other/fork.git"
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any("git@example.com:other/fork.git" in line for line in borrow.lines)
+
+    def test_file_where_the_checkout_belongs_is_a_conflict(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        archify.checkout.parent.mkdir(parents=True)
+        archify.checkout.write_text("not a folder\n")
+
+        assert borrow(archify) == 1
+        assert borrow.git.clones == []
+
+    def test_repository_skill_of_the_same_name_is_never_replaced(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        clashing = source(home, "clash", ARCHIFY_URL, "archify")
+        add_skill(borrow.skill("archify"))
+
+        exit_code = borrow(clashing)
+
+        assert exit_code == 1
+        assert not borrow.skill("archify").is_symlink()
+        assert not borrow.ignore_file().exists()
+
+    def test_one_conflict_stops_every_link_from_being_created(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        add_skill(borrow.skill("tdd"))
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+
+    def test_link_to_somewhere_else_is_a_conflict(
+        self, borrow: Borrowing, archify: SkillSource, tmp_path: Path
+    ) -> None:
+        elsewhere = tmp_path / "elsewhere"
+        add_skill(elsewhere)
+        borrow.skill("archify").symlink_to(elsewhere)
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.skill("archify").readlink() == elsewhere
+
+    def test_two_sources_offering_one_skill_name_is_a_conflict(
+        self, borrow: Borrowing, archify: SkillSource, home: Path
+    ) -> None:
+        twin = source(home, "twin", ARCHIFY_URL, "archify")
+
+        exit_code = borrow(archify, twin)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any(
+            str(archify.checkout / "archify") in line
+            and str(twin.checkout / "archify") in line
+            for line in borrow.lines
+        )
+
+    @pytest.mark.parametrize("skills", ["missing", "missing/*", "skills/*"])
+    def test_skills_entry_that_matches_no_skill_folder_links_nothing(
+        self, borrow: Borrowing, archify: SkillSource, home: Path, skills: str
+    ) -> None:
+        empty = source(home, "matt-pocock", POCOCK_URL, skills)
+
+        exit_code = borrow(archify, empty)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any(
+            line.startswith("missing:") and f"'{skills}'" in line
+            for line in borrow.lines
+        )
+
+    def test_failed_clone_links_nothing_and_says_why(
+        self, borrow: Borrowing, archify: SkillSource, home: Path
+    ) -> None:
+        gone = source(home, "gone", "git@example.com:nobody/gone.git", "skill")
+
+        exit_code = borrow(archify, gone)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any(
+            line.startswith("[2/2] gone: clone failed after 2.0s")
+            and "not found" in line
+            for line in borrow.lines
+        )
+
+    def test_run_after_a_failed_clone_keeps_the_checkouts_already_cloned(
+        self, borrow: Borrowing, archify: SkillSource, home: Path
+    ) -> None:
+        gone = source(home, "gone", "git@example.com:nobody/gone.git", "skill")
+        borrow(archify, gone)
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 0
+        assert len(borrow.git.clones) == 1
+        assert borrow.borrowed() == ["archify"]
+
+
+class TestDryRun:
+    """Previewing a run."""
+
+    def test_nothing_is_cloned_linked_or_ignored(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        exit_code = borrow(archify, dry_run=True)
+
+        assert exit_code == 0
+        assert borrow.git.clones == []
+        assert not archify.checkout.exists()
+        assert borrow.borrowed() == []
+        assert not borrow.ignore_file().exists()
+
+    def test_reports_the_clone_and_the_skills_it_would_link(
+        self, borrow: Borrowing, pocock: SkillSource
+    ) -> None:
+        borrow(pocock, dry_run=True)
+
+        assert (
+            f"[1/1] matt-pocock: would clone {POCOCK_URL} into {pocock.checkout}"
+            in borrow.lines
+        )
+        assert (
+            f"would link: 'skills/engineering/*' from {pocock.checkout} once cloned"
+            in borrow.lines
+        )
+
+    def test_reports_each_link_of_a_checkout_that_already_exists(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+
+        borrow(archify, dry_run=True)
+
+        link = borrow.skill("archify")
+        assert f"would link: {link} -> {archify.checkout / 'archify'}" in borrow.lines
+        assert not link.is_symlink()
+
+    def test_conflicts_are_still_refused(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        archify.checkout.mkdir(parents=True)
+
+        assert borrow(archify, dry_run=True) == 1
+
+
+class TestRunningFromTheManifest:
+    """Running against a manifest file, as the command line does."""
+
+    def manifest(self, tmp_path: Path, text: str) -> Path:
+        path = tmp_path / "third-party-skills.json"
+        path.write_text(text)
+        return path
+
+    def borrow_from(
+        self, checkout: Path, home: Path, manifest: Path, git: FakeGit
+    ) -> int:
+        self.lines: list[str] = []
+        return run(
+            checkout,
+            home,
+            manifest,
+            git,
+            clock=FakeClock(),
+            report=self.lines.append,
+        )
+
+    def test_skills_listed_in_the_manifest_are_borrowed(
+        self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
+    ) -> None:
+        manifest = self.manifest(
+            tmp_path,
+            json.dumps(
+                [
+                    {
+                        "name": "archify",
+                        "repository": ARCHIFY_URL,
+                        "branch": "main",
+                        "checkout": "~/foss/archify-skills",
+                        "skills": ["archify"],
+                    }
+                ]
+            ),
+        )
+
+        exit_code = self.borrow_from(checkout, home, manifest, git)
+
+        link = checkout / ".agents" / "skills" / "archify"
+        assert exit_code == 0
+        assert link.readlink() == home / "foss" / "archify-skills" / "archify"
+
+    def test_linked_worktree_is_refused(
+        self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
+    ) -> None:
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        git_dir = checkout / ".git" / "worktrees" / "feature"
+        (worktree / ".git").write_text(f"gitdir: {git_dir}\n")
+        manifest = self.manifest(tmp_path, "[]")
+
+        exit_code = self.borrow_from(worktree, home, manifest, git)
+
+        assert exit_code == 1
+        assert any(str(checkout) in line for line in self.lines)
+
+    def test_missing_manifest_is_reported(
+        self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
+    ) -> None:
+        manifest = tmp_path / "nowhere.json"
+
+        exit_code = self.borrow_from(checkout, home, manifest, git)
+
+        assert exit_code == 1
+        assert any(str(manifest) in line for line in self.lines)
+
+    def test_invalid_manifest_is_reported_and_borrows_nothing(
+        self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
+    ) -> None:
+        manifest = self.manifest(tmp_path, '[{"name": "archify"}]')
+
+        exit_code = self.borrow_from(checkout, home, manifest, git)
+
+        assert exit_code == 1
+        assert git.clones == []
+        assert any(str(manifest) in line for line in self.lines)
+
+
+class TestSubprocessGit:
+    """The real git adapter, against a repository on the local disk."""
+
+    @pytest.fixture
+    def repository(self, tmp_path: Path) -> str:
+        """A repository with a ``main`` and a ``develop`` branch, as a URL."""
+        origin = tmp_path / "origin"
+        origin.mkdir()
+        environment = os.environ | {
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+
+        def git(*arguments: str) -> None:
+            subprocess.run(
+                ["git", "-C", str(origin), *arguments],
+                check=True,
+                capture_output=True,
+                env=environment,
+            )
+
+        def commit(text: str) -> None:
+            (origin / "BRANCH").write_text(text)
+            git("add", "BRANCH")
+            git("commit", "--message", text.strip())
+
+        git("init", "--initial-branch", "main")
+        commit("main\n")
+        commit("main again\n")
+        git("checkout", "-b", "develop")
+        commit("develop\n")
+        commit("develop again\n")
+        return origin.as_uri()
+
+    def test_clone_checks_out_the_named_branch(
+        self, repository: str, tmp_path: Path
+    ) -> None:
+        checkout = tmp_path / "clones" / "checkout"
+
+        SubprocessGit().clone(repository, "develop", checkout)
+
+        assert (checkout / "BRANCH").read_text() == "develop again\n"
+
+    def test_clone_fetches_only_the_latest_commit(
+        self, repository: str, tmp_path: Path
+    ) -> None:
+        checkout = tmp_path / "checkout"
+
+        SubprocessGit().clone(repository, "main", checkout)
+
+        history = subprocess.run(
+            ["git", "-C", str(checkout), "rev-list", "--count", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert history.stdout.strip() == "1"
+
+    def test_origin_of_a_clone_is_its_repository(
+        self, repository: str, tmp_path: Path
+    ) -> None:
+        checkout = tmp_path / "checkout"
+        git = SubprocessGit()
+        git.clone(repository, "main", checkout)
+
+        assert git.origin_of(checkout) == repository
+
+    def test_folder_inside_a_checkout_has_no_origin_of_its_own(
+        self, repository: str, tmp_path: Path
+    ) -> None:
+        checkout = tmp_path / "checkout"
+        git = SubprocessGit()
+        git.clone(repository, "main", checkout)
+        inner = checkout / "inner"
+        inner.mkdir()
+
+        assert git.origin_of(inner) is None
+
+    def test_path_that_does_not_exist_has_no_origin(self, tmp_path: Path) -> None:
+        assert SubprocessGit().origin_of(tmp_path / "nowhere") is None
+
+    def test_clone_of_a_missing_repository_fails(self, tmp_path: Path) -> None:
+        missing = (tmp_path / "missing").as_uri()
+
+        with pytest.raises(CloneError, match="exit"):
+            SubprocessGit().clone(missing, "main", tmp_path / "checkout")

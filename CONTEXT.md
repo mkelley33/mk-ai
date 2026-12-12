@@ -33,3 +33,19 @@ _Avoid_: Installing, syncing, setup
 Removing from a person's agent homes what linking put there, together with
 stale skill entries of the same form whose skill no longer exists.
 _Avoid_: Uninstalling, cleanup
+
+**Third-party skill**:
+A skill kept in someone else's repository, which appears among this
+repository's skills without being tracked here.
+_Avoid_: External skill, vendored skill, plugin
+
+**Skill source**:
+A repository owned by someone else that this repository takes **third-party
+skills** from.
+_Avoid_: Upstream, vendor, dependency
+
+**Borrowing**:
+Making the **third-party skills** of a **skill source** appear among this
+repository's skills without copying them. It is the opposite direction to
+**linking**, which carries this repository's skills out to the agent homes.
+_Avoid_: Installing, importing, vendoring

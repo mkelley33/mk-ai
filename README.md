@@ -79,6 +79,77 @@ first with `--unlink --dry-run`.
   first. They point at the old location, so the script treats them as
   conflicts.
 
+## Third-party skills
+
+Borrowing makes skills kept in other people's repositories appear among this
+repository's skills without copying them here. Each of those repositories is a
+skill source, listed in
+[scripts/third-party-skills.json](scripts/third-party-skills.json):
+
+```json
+[
+  {
+    "name": "matt-pocock",
+    "description": "Matt Pocock's engineering skills",
+    "repository": "git@github.com:mattpocock/skills.git",
+    "branch": "main",
+    "checkout": "~/projects/foss/matt-pocock-skills",
+    "skills": ["skills/engineering/*"]
+  }
+]
+```
+
+| Field         | What it holds                                                                                               |
+| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| `name`        | A label for the skill source, shown in the output. No two may share one.                                    |
+| `description` | An optional note for whoever reads the file.                                                                |
+| `repository`  | The URL to clone.                                                                                           |
+| `branch`      | The branch to check out.                                                                                    |
+| `checkout`    | The folder the clone lives in: an absolute path, or one starting with `~/` for your home folder.            |
+| `skills`      | Paths inside the checkout: a skill folder, or `<folder>/*` for every skill folder directly inside a folder. |
+
+A skill folder is one holding a `SKILL.md`, or a `SKILL_DISABLED.md` so that a
+skill you disabled stays borrowed and `/mk-enable-skills` can bring it back.
+Anything else a `<folder>/*` entry finds, such as a README, is skipped.
+
+```bash
+uv run python scripts/borrow_skills.py
+```
+
+It works through the skill sources in order, numbering each one as a step:
+
+1. **Clones** the repository into its checkout when that folder does not exist,
+   fetching only the latest commit of the branch. Git's own progress meter
+   shows while it runs, followed by how long the clone took. A checkout that
+   already exists is left exactly as it is, and is never pulled.
+2. **Links** each skill folder at `.agents/skills/<folder name>`, printing the
+   full path of the link and of the folder it points to.
+3. **Ignores** each link by adding it to `.gitignore`, because a link to a path
+   on your machine would be broken for anyone else.
+
+It ends with the total elapsed time. Borrowed skills reach `~/.agents/skills`
+at once; run `scripts/link_agent_files.py` again so Claude gets a link for each
+one too.
+
+Running it again is safe: what is already cloned, linked, and ignored is left
+alone and reported as such.
+
+- **If it reports conflicts.** A checkout folder that holds something other
+  than a clone of its repository stops the run before anything is cloned. A
+  path in `.agents/skills/` that already holds a file, a folder, or a link
+  pointing somewhere else stops it before any link is created, as do two skill
+  sources offering a skill of the same name. It lists every conflict and exits
+  with status 1. A skill of this repository is never replaced.
+- **If a clone fails**, nothing is linked and it exits with status 1.
+  Checkouts cloned before the failure are kept, so the next run carries on
+  from there.
+- **`--dry-run`** shows what would change without changing anything. It cannot
+  list the skills of a skill source that is not cloned yet.
+- **Only from the primary checkout.** Like linking, it refuses to run from a
+  linked git worktree, where no agent home would see the links.
+- **To update a skill source**, pull in its checkout yourself. To get its full
+  history, run `git fetch --unshallow` there.
+
 ## Skills
 
 Each skill lives in `.agents/skills/<name>/SKILL.md` and, once linked, is
