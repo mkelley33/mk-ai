@@ -148,6 +148,8 @@ alone and reported as such.
   from there.
 - **`--dry-run`** shows what would change without changing anything. It cannot
   list the skills of a skill source that is not cloned yet.
+- **`--home <path>`** uses `<path>` as the home folder in place of your own,
+  which is what a leading `~/` in a `checkout` stands for.
 - **Only from the primary checkout.** Like linking, it refuses to run from a
   linked git worktree, where no agent home would see the links.
 - **To update a skill source**, pull in its checkout yourself. To get its full

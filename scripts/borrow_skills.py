@@ -7,7 +7,7 @@ copied, and a checkout that already exists is never pulled or changed.
 
 Run it from the primary checkout, never from a linked worktree:
 
-    uv run python scripts/borrow_skills.py [--dry-run]
+    uv run python scripts/borrow_skills.py [--dry-run] [--home PATH]
 
 Borrowing only ever clones and creates links: if anything already occupies a
 checkout's folder or a link's path it reports every conflict, creates no link,
@@ -37,7 +37,9 @@ from checkout import (
 )
 from links import Link, LinkPlan, create_links, plan_links
 
-DEFAULT_MANIFEST = DEFAULT_CHECKOUT / "scripts" / "third-party-skills.json"
+# Where a checkout keeps its list of skill sources.
+MANIFEST = Path("scripts") / "third-party-skills.json"
+DEFAULT_MANIFEST = DEFAULT_CHECKOUT / MANIFEST
 MANIFEST_FIELDS = frozenset(
     {"name", "description", "repository", "branch", "checkout", "skills", "except"}
 )
@@ -768,6 +770,13 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="show what would change without changing anything",
     )
+    parser.add_argument(
+        "--home",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="use PATH as the home folder (default: your own home folder)",
+    )
     return parser.parse_args(argv)
 
 
@@ -778,16 +787,18 @@ def main(
 
     Args:
         argv: The command-line arguments, or ``None`` to read ``sys.argv``.
-        checkout: The checkout to borrow into; the one holding this script.
+        checkout: The checkout to borrow into, whose manifest is read; the
+            one holding this script.
 
     Returns:
         The process exit code: 0 on success, 1 when the run was refused.
     """
     arguments = _parse_arguments(argv)
+    home = Path.home() if arguments.home is None else arguments.home
     return run(
         checkout,
-        Path.home(),
-        DEFAULT_MANIFEST,
+        home.expanduser().absolute(),
+        checkout / MANIFEST,
         SubprocessGit(),
         clock=time.monotonic,
         report=_print_now,

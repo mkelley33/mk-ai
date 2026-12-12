@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 from borrow_skills import (
+    DEFAULT_MANIFEST,
     CloneError,
     IgnoreFile,
     ManifestError,
@@ -14,6 +15,7 @@ from borrow_skills import (
     SkillSource,
     SubprocessGit,
     borrow_skills,
+    main,
     parse_manifest,
     run,
 )
@@ -54,6 +56,24 @@ class FakeGit:
             add_skill(checkout / skill)
         self.origins[checkout] = repository
         self.clones.append((repository, branch, checkout))
+
+
+def run_git(folder: Path, *arguments: str) -> None:
+    """Run real git in ``folder``, untouched by the person's own git settings."""
+    environment = os.environ | {
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    subprocess.run(
+        ["git", "-C", str(folder), *arguments],
+        check=True,
+        capture_output=True,
+        env=environment,
+    )
 
 
 def add_skill(folder: Path, skill_file: str = "SKILL.md") -> None:
@@ -1030,32 +1050,16 @@ class TestSubprocessGit:
         """A repository with a ``main`` and a ``develop`` branch, as a URL."""
         origin = tmp_path / "origin"
         origin.mkdir()
-        environment = os.environ | {
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_AUTHOR_NAME": "Test",
-            "GIT_AUTHOR_EMAIL": "test@example.com",
-            "GIT_COMMITTER_NAME": "Test",
-            "GIT_COMMITTER_EMAIL": "test@example.com",
-        }
-
-        def git(*arguments: str) -> None:
-            subprocess.run(
-                ["git", "-C", str(origin), *arguments],
-                check=True,
-                capture_output=True,
-                env=environment,
-            )
 
         def commit(text: str) -> None:
             (origin / "BRANCH").write_text(text)
-            git("add", "BRANCH")
-            git("commit", "--message", text.strip())
+            run_git(origin, "add", "BRANCH")
+            run_git(origin, "commit", "--message", text.strip())
 
-        git("init", "--initial-branch", "main")
+        run_git(origin, "init", "--initial-branch", "main")
         commit("main\n")
         commit("main again\n")
-        git("checkout", "-b", "develop")
+        run_git(origin, "checkout", "-b", "develop")
         commit("develop\n")
         commit("develop again\n")
         return origin.as_uri()
@@ -1112,3 +1116,80 @@ class TestSubprocessGit:
 
         with pytest.raises(CloneError, match="exit"):
             SubprocessGit().clone(missing, "main", tmp_path / "checkout")
+
+
+class TestCommandLine:
+    """The command-line entry point, with real git and a local repository."""
+
+    @pytest.fixture
+    def project(self, checkout: Path, tmp_path: Path) -> Path:
+        """A checkout whose manifest lists one skill source on the local disk."""
+        origin = tmp_path / "origin"
+        add_skill(origin / "alpha")
+        run_git(origin, "init", "--initial-branch", "main")
+        run_git(origin, "add", ".")
+        run_git(origin, "commit", "--message", "alpha")
+        manifest = checkout / "scripts" / "third-party-skills.json"
+        manifest.parent.mkdir()
+        manifest.write_text(
+            json.dumps(
+                [
+                    {
+                        "name": "demo",
+                        "repository": origin.as_uri(),
+                        "branch": "main",
+                        "checkout": "~/foss/demo",
+                        "skills": ["alpha"],
+                    }
+                ]
+            )
+        )
+        return checkout
+
+    def test_home_option_selects_the_home_folder(
+        self, project: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        exit_code = main(["--home", str(home)], checkout=project)
+
+        link = project / ".agents" / "skills" / "alpha"
+        source_folder = home / "foss" / "demo" / "alpha"
+        assert exit_code == 0
+        assert link.readlink() == source_folder
+        assert (link / "SKILL.md").read_text() == "# alpha\n"
+        assert f"linked: {link} -> {source_folder}" in capsys.readouterr().out
+
+    def test_home_folder_defaults_to_the_persons_own(
+        self, project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HOME", str(home))
+
+        exit_code = main([], checkout=project)
+
+        assert exit_code == 0
+        assert (home / "foss" / "demo" / "alpha" / "SKILL.md").is_file()
+
+    def test_dry_run_option_changes_nothing(
+        self, project: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        exit_code = main(["--home", str(home), "--dry-run"], checkout=project)
+
+        assert exit_code == 0
+        assert list(home.iterdir()) == []
+        assert not (project / ".agents" / "skills" / "alpha").is_symlink()
+        assert not (project / ".gitignore").exists()
+        assert "would clone" in capsys.readouterr().out
+
+    def test_checkout_without_a_manifest_exits_nonzero(
+        self, checkout: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        exit_code = main(["--home", str(home)], checkout=checkout)
+
+        assert exit_code == 1
+        assert "third-party-skills.json" in capsys.readouterr().out
+
+
+def test_manifest_shipped_with_the_repository_can_be_used(home: Path) -> None:
+    sources = parse_manifest(DEFAULT_MANIFEST.read_text(), home)
+
+    assert sources
+    assert all(source.checkout.is_relative_to(home) for source in sources)
