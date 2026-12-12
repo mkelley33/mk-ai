@@ -33,6 +33,10 @@ mcp.local.json
 .openclaw/
 prompts/scratch/
 
+# Locally symlinked third-party skills (no trailing slash: a symlink is not a
+# directory to git, so a `dir/` pattern would not match it)
+.agents/skills/archify
+
 # ==========================
 # Dependencies & Build Output
 # ==========================
