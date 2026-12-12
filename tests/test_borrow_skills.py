@@ -192,6 +192,13 @@ class Borrowing:
         self.lines.extend(result.lines)
         return result.exit_code
 
+    def already_cloned(self, source: SkillSource, *skills: str) -> None:
+        """Give ``source`` a checkout cloned earlier, holding ``skills``."""
+        source.checkout.mkdir(parents=True)
+        for skill in skills:
+            add_skill(source.checkout / skill)
+        self.git.origins[source.checkout] = source.repository
+
     def skill(self, name: str) -> Path:
         """The path a borrowed skill named ``name`` is linked at."""
         return self.checkout / ".agents" / "skills" / name
@@ -396,8 +403,7 @@ class TestBorrowing:
         self, borrow: Borrowing, pocock: SkillSource
     ) -> None:
         engineering = pocock.checkout / "skills" / "engineering"
-        borrow.git.origins[pocock.checkout] = POCOCK_URL
-        add_skill(engineering / "tdd")
+        borrow.already_cloned(pocock, "skills/engineering/tdd")
         (engineering / "README.md").write_text("# Engineering\n")
         (engineering / "notes").mkdir()
 
@@ -409,7 +415,7 @@ class TestBorrowing:
         self, borrow: Borrowing, pocock: SkillSource
     ) -> None:
         engineering = pocock.checkout / "skills" / "engineering"
-        borrow.git.origins[pocock.checkout] = POCOCK_URL
+        borrow.already_cloned(pocock)
         add_skill(engineering / "pr", skill_file="SKILL_DISABLED.md")
 
         borrow(pocock)
@@ -436,8 +442,7 @@ class TestBorrowing:
     def test_existing_checkout_of_the_repository_is_not_cloned_again(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
-        add_skill(archify.checkout / "archify")
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify, "archify")
 
         exit_code = borrow(archify)
 
@@ -646,8 +651,7 @@ class TestReporting:
     def test_reports_a_checkout_that_was_already_cloned(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
-        add_skill(archify.checkout / "archify")
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify, "archify")
 
         borrow(archify)
 
@@ -738,8 +742,7 @@ class TestIgnoring:
     def test_dry_run_reports_an_ignore_file_that_cannot_be_read(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
-        add_skill(archify.checkout / "archify")
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify, "archify")
         borrow.ignore_file().mkdir()
 
         assert borrow(archify, dry_run=True) == 1
@@ -1079,8 +1082,7 @@ class TestRefusing:
     def test_conflict_with_a_cloned_source_is_found_before_another_is_cloned(
         self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
     ) -> None:
-        add_skill(archify.checkout / "archify")
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify, "archify")
         add_skill(borrow.skill("archify"))
 
         exit_code = borrow(archify, pocock)
@@ -1113,8 +1115,7 @@ class TestRefusing:
     def test_missing_skill_of_a_cloned_source_is_found_before_another_is_cloned(
         self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
     ) -> None:
-        archify.checkout.mkdir(parents=True)
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify)
 
         exit_code = borrow(archify, pocock)
 
@@ -1150,8 +1151,7 @@ class TestRefusing:
         self, borrow: Borrowing, home: Path
     ) -> None:
         both = source(home, "archify", ARCHIFY_URL, "archify", "gone")
-        add_skill(both.checkout / "archify")
-        borrow.git.origins[both.checkout] = ARCHIFY_URL
+        borrow.already_cloned(both, "archify")
         add_skill(borrow.skill("archify"))
 
         exit_code = borrow(both)
@@ -1243,8 +1243,7 @@ class TestDryRun:
     def test_reports_each_link_of_a_checkout_that_already_exists(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
-        add_skill(archify.checkout / "archify")
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify, "archify")
 
         borrow(archify, dry_run=True)
 
@@ -1255,8 +1254,7 @@ class TestDryRun:
     def test_ignore_file_is_left_as_it_was_when_there_are_links_to_ignore(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
-        add_skill(archify.checkout / "archify")
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify, "archify")
         borrow.ignore_file().write_text(".venv/\n")
 
         borrow(archify, dry_run=True)
@@ -1266,8 +1264,7 @@ class TestDryRun:
     def test_ignore_file_is_not_created_when_there_are_links_to_ignore(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
-        add_skill(archify.checkout / "archify")
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify, "archify")
 
         borrow(archify, dry_run=True)
 
@@ -1276,8 +1273,7 @@ class TestDryRun:
     def test_reports_each_path_it_would_ignore(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
-        add_skill(archify.checkout / "archify")
-        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.already_cloned(archify, "archify")
 
         borrow(archify, dry_run=True)
 
