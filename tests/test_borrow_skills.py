@@ -505,6 +505,35 @@ class TestLeavingSkillsOut:
         assert borrow.borrowed() == ["tdd", "triage"]
         assert not any(line.startswith("left out:") for line in borrow.lines)
 
+    def test_exception_that_names_no_skill_is_reported(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        pocock = source(
+            home,
+            "matt-pocock",
+            POCOCK_URL,
+            "skills/engineering/*",
+            excluded=("tdd", "gone"),
+        )
+
+        borrow(pocock)
+
+        unused = [line for line in borrow.lines if line.startswith("nothing to leave")]
+        assert unused == [
+            "nothing to leave out: matt-pocock has no skill folder named 'gone'"
+        ]
+
+    def test_exception_of_a_source_not_cloned_yet_is_not_reported_as_unused(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        pocock = source(
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("tdd",)
+        )
+
+        borrow(pocock, dry_run=True)
+
+        assert not any(line.startswith("nothing to leave") for line in borrow.lines)
+
     def test_skill_left_out_is_reported_once_when_two_entries_match_it(
         self, borrow: Borrowing, home: Path
     ) -> None:

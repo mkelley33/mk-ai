@@ -180,12 +180,15 @@ class _SkillFolders:
         folders: The skill folders to borrow.
         left_out: The skill folders found but excluded by the skill source.
         unmatched: The skills entries that found no skill folder.
+        unused_exceptions: The excluded names that no skill folder found has,
+            as a misspelt one would be.
     """
 
     source: SkillSource
     folders: tuple[Path, ...]
     left_out: tuple[Path, ...]
     unmatched: tuple[str, ...]
+    unused_exceptions: tuple[str, ...]
 
 
 def _required_text(entry: Mapping[str, object], field: str, where: str) -> str:
@@ -343,11 +346,13 @@ def _skill_folders(source: SkillSource) -> _SkillFolders:
             unmatched.append(entry.written)
     # Two entries can name one folder; it is still one skill.
     distinct = tuple(dict.fromkeys(matched))
+    names = {folder.name for folder in distinct}
     return _SkillFolders(
         source=source,
         folders=tuple(f for f in distinct if f.name not in source.excluded),
         left_out=tuple(f for f in distinct if f.name in source.excluded),
         unmatched=tuple(unmatched),
+        unused_exceptions=tuple(n for n in source.excluded if n not in names),
     )
 
 
@@ -561,7 +566,7 @@ class _Borrowing:
         return (*heading, *missing, *self.foreseen.refusal)
 
     def lines(self, *, dry_run: bool) -> tuple[str, ...]:
-        """Report every link, skill left out, and ignore pattern, in that order.
+        """Report every link, exception, and ignore pattern, in that order.
 
         Args:
             dry_run: Word what is not in place yet as something that would be
@@ -574,6 +579,12 @@ class _Borrowing:
                 f"left out: {folder} (an exception of {folders.source.name})"
                 for folders in self.found
                 for folder in folders.left_out
+            ),
+            *(
+                f"nothing to leave out: {folders.source.name} has no skill "
+                f"folder named {name!r}"
+                for folders in self.found
+                for name in folders.unused_exceptions
             ),
             *(
                 f"would link: {entry.written!r} from {source.checkout} once cloned"

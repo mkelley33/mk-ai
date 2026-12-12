@@ -147,7 +147,8 @@ alone and reported as such.
   clone. It lists everything in the way that it can see and exits with status
   1. A skill of this repository is never replaced. To settle a clash between
   two skill sources, name the skill under `except` in the one that should not
-  provide it; the run reports it as left out.
+  provide it; the run reports it as left out. A name under `except` that no
+  skill folder has is reported as well, since it is most likely misspelt.
 - **If `.gitignore` cannot be used**, nothing is linked and it exits with
   status 1. That is a `.gitignore` it cannot read or write, or one with a
   later `!` line that stops ignoring a skill it would link.
