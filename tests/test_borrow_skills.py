@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 from borrow_skills import (
     CloneError,
+    IgnoreFile,
     ManifestError,
     SkillSource,
     SubprocessGit,
     borrow_skills,
-    ignore_text_with,
     parse_manifest,
     run,
 )
@@ -588,44 +588,105 @@ class TestIgnoring:
         assert borrow.ignore_file().read_text().startswith(".venv/\n*.log\n")
 
 
-class TestIgnoreText:
-    """Adding ignore patterns to the text of an ignore file."""
+class TestIgnoreFile:
+    """Adding ignore patterns for borrowed skills to an ignore file."""
 
-    def test_empty_text_gets_a_header_and_the_patterns(self) -> None:
-        text = ignore_text_with("", [".agents/skills/tdd"])
+    @pytest.fixture
+    def ignore_file(self, tmp_path: Path) -> IgnoreFile:
+        """An ignore file that does not exist yet."""
+        return IgnoreFile(tmp_path / ".gitignore")
 
+    def test_missing_file_is_created_with_a_header_and_the_patterns(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.add([".agents/skills/tdd"])
+
+        text = ignore_file.path.read_text()
         assert text.splitlines()[0].startswith(IGNORE_HEADER)
         assert text.endswith("\n.agents/skills/tdd\n")
 
-    def test_patterns_join_the_existing_block_of_borrowed_skills(self) -> None:
-        before = f"{IGNORE_HEADER}\n.agents/skills/archify\n\n.venv/\n"
+    def test_patterns_join_the_existing_block_of_borrowed_skills(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text(
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n\n.venv/\n"
+        )
 
-        text = ignore_text_with(before, [".agents/skills/tdd"])
+        ignore_file.add([".agents/skills/tdd"])
 
-        assert text == (
+        assert ignore_file.path.read_text() == (
             f"{IGNORE_HEADER}\n.agents/skills/archify\n.agents/skills/tdd\n\n.venv/\n"
         )
 
-    def test_text_without_a_block_gets_one_at_the_end(self) -> None:
-        text = ignore_text_with(".venv/\n", [".agents/skills/tdd"])
+    def test_file_without_a_block_gets_one_at_the_end(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text(".venv/\n")
 
+        ignore_file.add([".agents/skills/tdd"])
+
+        text = ignore_file.path.read_text()
         assert text.startswith(".venv/\n\n")
         assert text.count(IGNORE_HEADER) == 1
         assert text.endswith(".agents/skills/tdd\n")
 
-    def test_text_without_a_final_newline_keeps_its_last_rule_intact(self) -> None:
-        text = ignore_text_with(".venv/", [".agents/skills/tdd"])
+    def test_file_without_a_final_newline_keeps_its_last_rule_intact(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text(".venv/")
 
+        ignore_file.add([".agents/skills/tdd"])
+
+        text = ignore_file.path.read_text()
         assert ".venv/\n" in text
         assert text.endswith(".agents/skills/tdd\n")
 
-    def test_pattern_already_present_is_not_added_again(self) -> None:
+    def test_pattern_already_present_is_not_added_again(
+        self, ignore_file: IgnoreFile
+    ) -> None:
         before = f"{IGNORE_HEADER}\n.agents/skills/tdd\n"
+        ignore_file.path.write_text(before)
 
-        assert ignore_text_with(before, [".agents/skills/tdd"]) == before
+        ignore_file.add([".agents/skills/tdd"])
 
-    def test_no_patterns_leaves_the_text_alone(self) -> None:
-        assert ignore_text_with(".venv/\n", []) == ".venv/\n"
+        assert ignore_file.path.read_text() == before
+
+    def test_no_patterns_leaves_the_file_alone(self, ignore_file: IgnoreFile) -> None:
+        ignore_file.path.write_text(".venv/\n")
+
+        ignore_file.add([])
+
+        assert ignore_file.path.read_text() == ".venv/\n"
+
+    def test_no_patterns_does_not_create_the_file(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.add([])
+
+        assert not ignore_file.path.exists()
+
+    def test_missing_lists_only_the_patterns_the_file_lacks(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text(".agents/skills/archify\n")
+
+        missing = ignore_file.missing([".agents/skills/archify", ".agents/skills/tdd"])
+
+        assert missing == (".agents/skills/tdd",)
+
+    def test_missing_lists_a_pattern_asked_for_twice_once(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        missing = ignore_file.missing([".agents/skills/tdd", ".agents/skills/tdd"])
+
+        assert missing == (".agents/skills/tdd",)
+
+    def test_asking_what_is_missing_changes_nothing(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.missing([".agents/skills/tdd"])
+
+        assert not ignore_file.path.exists()
 
 
 class TestRefusing:

@@ -336,17 +336,12 @@ def _missing_patterns(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
     )
 
 
-def ignore_text_with(text: str, patterns: Sequence[str]) -> str:
+def _ignore_text_with(text: str, patterns: Sequence[str]) -> str:
     """Add ignore patterns for borrowed skills to the text of an ignore file.
 
-    Args:
-        text: The current text of the ignore file; empty if there is none.
-        patterns: The patterns it must hold, one per borrowed skill.
-
-    Returns:
-        The text with each missing pattern added after the last borrowed skill
-        it already ignores, or in a new commented block at the end when it
-        ignores none. Text that already holds every pattern is returned as is.
+    Each missing pattern goes after the last borrowed skill the text already
+    ignores, or in a new commented block at the end when it ignores none. Text
+    that already holds every pattern is returned as it is.
     """
     missing = _missing_patterns(text, patterns)
     if not missing:
@@ -364,6 +359,49 @@ def ignore_text_with(text: str, patterns: Sequence[str]) -> str:
         separator = [""] if lines and lines[-1].strip() else []
         updated = [*lines, *separator, *IGNORE_HEADER, *missing]
     return "\n".join(updated) + "\n"
+
+
+@dataclass(frozen=True)
+class IgnoreFile:
+    """The file that tells git which paths of a checkout to leave untracked.
+
+    Borrowing only ever adds to it: one pattern per borrowed skill, kept
+    together in one commented block.
+
+    Attributes:
+        path: Where the file is. It need not exist yet.
+    """
+
+    path: Path
+
+    def _text(self) -> str:
+        """Read the file, taking a file that does not exist as empty."""
+        return self.path.read_text(encoding="utf-8") if self.path.is_file() else ""
+
+    def missing(self, patterns: Sequence[str]) -> tuple[str, ...]:
+        """List the patterns the file does not hold yet, without changing it.
+
+        Args:
+            patterns: The patterns it should hold.
+
+        Returns:
+            Those it lacks, each once, in the order asked.
+        """
+        return _missing_patterns(self._text(), patterns)
+
+    def add(self, patterns: Sequence[str]) -> None:
+        """Add each pattern the file does not hold yet, creating it if need be.
+
+        A pattern it already holds is left where it is, so adding the same
+        patterns twice changes nothing the second time.
+
+        Args:
+            patterns: The patterns it should hold.
+        """
+        text = self._text()
+        updated = _ignore_text_with(text, patterns)
+        if updated != text:
+            self.path.write_text(updated, encoding="utf-8")
 
 
 def _elapsed(seconds: float) -> str:
@@ -422,15 +460,15 @@ def _ignore_skills(
     checkout: Path, links: Sequence[Link], *, dry_run: bool, report: Report
 ) -> None:
     """Make git ignore each link, reporting every pattern that had to be added."""
-    ignore_file = checkout / IGNORE_FILE
-    text = ignore_file.read_text(encoding="utf-8") if ignore_file.is_file() else ""
-    patterns = [f"{IGNORED_SKILLS_PREFIX}{link.destination.name}" for link in links]
-    missing = _missing_patterns(text, patterns)
-    if missing and not dry_run:
-        ignore_file.write_text(ignore_text_with(text, patterns), encoding="utf-8")
+    ignore_file = IgnoreFile(checkout / IGNORE_FILE)
+    missing = ignore_file.missing(
+        [link.destination.relative_to(checkout).as_posix() for link in links]
+    )
+    if not dry_run:
+        ignore_file.add(missing)
     verb = "would ignore" if dry_run else "ignored"
     for pattern in missing:
-        report(f"{verb}: {pattern} in {ignore_file}")
+        report(f"{verb}: {pattern} in {ignore_file.path}")
 
 
 def borrow_skills(
