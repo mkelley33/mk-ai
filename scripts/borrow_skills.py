@@ -51,6 +51,7 @@ DISABLED_SKILL_FILE = "SKILL_DISABLED.md"
 SKILL_FILES = (SKILL_FILE, DISABLED_SKILL_FILE)
 
 IGNORE_FILE = ".gitignore"
+NEGATION = "!"
 IGNORED_SKILLS_PREFIX = f"{SHARED_HOME}/{SKILLS_FOLDER}/"
 IGNORE_TITLE = "# Locally symlinked third-party skills"
 IGNORE_HEADER = (
@@ -70,6 +71,10 @@ class ManifestError(ValueError):
 
 class CloneError(RuntimeError):
     """A repository could not be cloned."""
+
+
+class IgnoreFileError(RuntimeError):
+    """The ignore file cannot be read, written, or made to ignore a link."""
 
 
 class Git(Protocol):
@@ -368,6 +373,20 @@ def _missing_patterns(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
     )
 
 
+def _no_longer_ignored(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
+    """List the patterns that a later ``!`` line of the text stops ignoring.
+
+    The last line about a path decides, as in git, so adding such a pattern
+    to the block of borrowed skills might not ignore anything.
+    """
+    last = {rule: index for index, rule in enumerate(_rules(text))}
+    return tuple(
+        pattern
+        for pattern in dict.fromkeys(patterns)
+        if last.get(f"{NEGATION}{pattern}", -1) > last.get(pattern, -1)
+    )
+
+
 def _block_end(lines: Sequence[str]) -> int | None:
     """Find the line after the block of borrowed skills, or ``None`` without one.
 
@@ -432,9 +451,26 @@ class IgnoreFile:
 
         Line endings are read as they are, so that they can be kept.
         """
-        if not self.path.is_file():
+        if not self.path.exists() and not self.path.is_symlink():
             return ""
-        return self.path.read_text(encoding="utf-8", newline="")
+        try:
+            return self.path.read_text(encoding="utf-8", newline="")
+        except UnicodeDecodeError as error:
+            raise IgnoreFileError(f"{self.path} is not UTF-8 text") from error
+        except OSError as error:
+            raise IgnoreFileError(
+                f"{self.path} cannot be read: {error.strerror}"
+            ) from error
+
+    def _missing_from(self, text: str, patterns: Sequence[str]) -> tuple[str, ...]:
+        """List the patterns ``text`` lacks, refusing any it stops ignoring."""
+        unignored = _no_longer_ignored(text, patterns)
+        if unignored:
+            lines = ", ".join(f"{NEGATION}{pattern}" for pattern in unignored)
+            raise IgnoreFileError(
+                f"{self.path} stops ignoring what would be linked, with: {lines}"
+            )
+        return _missing_patterns(text, patterns)
 
     def missing(self, patterns: Sequence[str]) -> tuple[str, ...]:
         """List the patterns the file does not hold yet, without changing it.
@@ -444,8 +480,12 @@ class IgnoreFile:
 
         Returns:
             Those it lacks, each once, in the order asked.
+
+        Raises:
+            IgnoreFileError: If the file cannot be read, or a later ``!`` line
+                of it stops ignoring one of the patterns.
         """
-        return _missing_patterns(self._text(), patterns)
+        return self._missing_from(self._text(), patterns)
 
     def add(self, patterns: Sequence[str]) -> None:
         """Add each pattern the file does not hold yet, creating it if need be.
@@ -455,11 +495,24 @@ class IgnoreFile:
 
         Args:
             patterns: The patterns it should hold.
+
+        Raises:
+            IgnoreFileError: If the file cannot be read or written, or a later
+                ``!`` line of it stops ignoring one of the patterns. The file
+                is then left as it was.
         """
         text = self._text()
-        updated = _ignore_text_with(text, patterns)
-        if updated != text:
-            self.path.write_text(updated, encoding="utf-8", newline="")
+        missing = self._missing_from(text, patterns)
+        if not missing:
+            return
+        try:
+            self.path.write_text(
+                _ignore_text_with(text, missing), encoding="utf-8", newline=""
+            )
+        except OSError as error:
+            raise IgnoreFileError(
+                f"{self.path} cannot be written: {error.strerror}"
+            ) from error
 
 
 @dataclass(frozen=True)
@@ -533,6 +586,10 @@ def _plan_borrowing(
 
     Only reads: the checkouts of ``cloned``, the destinations of the links, and
     the ignore file of ``checkout``.
+
+    Raises:
+        IgnoreFileError: If the ignore file cannot be read, or stops ignoring
+            one of the links.
     """
     found = tuple(_skill_folders(source) for source in cloned)
     link_plan = plan_links(
@@ -548,9 +605,18 @@ def _plan_borrowing(
 
 
 def _carry_out(borrowing: _Borrowing) -> None:
-    """Create the links and ignore them: the one step that changes anything."""
-    create_links(borrowing.link_plan)
+    """Ignore the links, then create them: the one step that changes anything.
+
+    The ignore file is written first, so a run that cannot write it stops
+    before any link exists, and git is never shown a link it was not told to
+    ignore.
+
+    Raises:
+        IgnoreFileError: If the ignore file cannot be written. No link has
+            been created then.
+    """
     borrowing.ignore_file.add(borrowing.to_ignore)
+    create_links(borrowing.link_plan)
 
 
 def _elapsed(seconds: float) -> str:
@@ -623,8 +689,9 @@ def borrow_skills(
 
     Checkout conflicts are found before anything is cloned. Once the checkouts
     exist, everything else the run would do is decided before any of it is
-    done: a run either creates every missing link and ignores it, or changes
-    nothing. A dry run reports that decision and stops.
+    done, and a run refused at that point links and ignores nothing. A dry run
+    reports the decision and stops. A real run writes the ignore file before
+    it creates a link, so no link is ever left for git to pick up.
 
     Args:
         checkout: The root folder of the primary checkout.
@@ -636,7 +703,8 @@ def borrow_skills(
 
     Returns:
         Exit code 0 when every skill is linked and ignored, or 1 when a
-        conflict, a missing skill, or a failed clone stopped the run.
+        conflict, a missing skill, a failed clone, or an ignore file that
+        cannot be used stopped the run.
     """
     started = clock()
     inspections = tuple(_inspect_checkout(source, git) for source in sources)
@@ -667,11 +735,17 @@ def borrow_skills(
         )
 
     unread = tuple(source for source in sources if source not in cloned)
-    borrowing = _plan_borrowing(checkout, cloned, unread)
-    if borrowing.refusal:
-        return _refuse(report, borrowing.refusal)
-    if not dry_run:
-        _carry_out(borrowing)
+    try:
+        borrowing = _plan_borrowing(checkout, cloned, unread)
+        if borrowing.refusal:
+            return _refuse(report, borrowing.refusal)
+        if not dry_run:
+            _carry_out(borrowing)
+    except IgnoreFileError as error:
+        return _refuse(
+            report,
+            (f"Nothing was linked, because the links cannot be ignored: {error}",),
+        )
     for line in borrowing.lines(dry_run=dry_run):
         report(line)
 

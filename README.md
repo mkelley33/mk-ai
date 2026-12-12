@@ -126,7 +126,8 @@ It works through the skill sources in order, numbering each one as a step:
 2. **Links** each skill folder at `.agents/skills/<folder name>`, printing the
    full path of the link and of the folder it points to.
 3. **Ignores** each link by adding it to `.gitignore`, because a link to a path
-   on your machine would be broken for anyone else.
+   on your machine would be broken for anyone else. It does this before it
+   creates the links, and keeps every line the file already has.
 
 It ends with the total elapsed time. Borrowed skills reach `~/.agents/skills`
 at once; run `scripts/link_agent_files.py` again so Claude gets a link for each
@@ -143,6 +144,9 @@ alone and reported as such.
   with status 1. A skill of this repository is never replaced. To settle a
   clash between two skill sources, name the skill under `except` in the one
   that should not provide it; the run reports it as left out.
+- **If `.gitignore` cannot be used**, nothing is linked and it exits with
+  status 1. That is a `.gitignore` it cannot read or write, or one with a
+  later `!` line that stops ignoring a skill it would link.
 - **If a clone fails**, nothing is linked and it exits with status 1.
   Checkouts cloned before the failure are kept, so the next run carries on
   from there.

@@ -10,6 +10,7 @@ from borrow_skills import (
     DEFAULT_MANIFEST,
     CloneError,
     IgnoreFile,
+    IgnoreFileError,
     ManifestError,
     SkillsEntry,
     SkillSource,
@@ -632,10 +633,55 @@ class TestIgnoring:
     ) -> None:
         borrow.ignore_file().write_bytes(b"\xff\xfe not text")
 
-        with pytest.raises(UnicodeDecodeError):
-            borrow(archify)
+        exit_code = borrow(archify)
 
+        assert exit_code == 1
         assert borrow.borrowed() == []
+        assert any(str(borrow.ignore_file()) in line for line in borrow.lines)
+
+    def test_ignore_file_that_cannot_be_written_stops_the_run_before_any_link(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.ignore_file().write_text(".venv/\n")
+        borrow.ignore_file().chmod(0o444)
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert borrow.ignore_file().read_text() == ".venv/\n"
+        assert any(str(borrow.ignore_file()) in line for line in borrow.lines)
+
+    def test_folder_where_the_ignore_file_belongs_stops_the_run_before_any_link(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.ignore_file().mkdir()
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any(str(borrow.ignore_file()) in line for line in borrow.lines)
+
+    def test_rule_that_stops_ignoring_a_link_stops_the_run_before_any_link(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.ignore_file().write_text("!.agents/skills/archify\n")
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any("!.agents/skills/archify" in line for line in borrow.lines)
+
+    def test_dry_run_reports_an_ignore_file_that_cannot_be_read(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.ignore_file().mkdir()
+
+        assert borrow(archify, dry_run=True) == 1
 
     def test_existing_ignore_rules_are_kept(
         self, borrow: Borrowing, archify: SkillSource
@@ -768,6 +814,55 @@ class TestIgnoreFile:
         missing = ignore_file.missing([".agents/skills/tdd"])
 
         assert missing == (".agents/skills/tdd",)
+
+    def test_pattern_that_a_later_line_stops_ignoring_is_refused(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        before = ".agents/skills/tdd\n!.agents/skills/tdd\n"
+        ignore_file.path.write_text(before)
+
+        with pytest.raises(IgnoreFileError, match="!.agents/skills/tdd"):
+            ignore_file.add([".agents/skills/tdd"])
+
+        assert ignore_file.path.read_text() == before
+
+    def test_asking_what_is_missing_refuses_a_pattern_a_line_stops_ignoring(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text("!.agents/skills/tdd\n")
+
+        with pytest.raises(IgnoreFileError, match="!.agents/skills/tdd"):
+            ignore_file.missing([".agents/skills/tdd"])
+
+    def test_pattern_ignored_again_after_a_line_stopped_ignoring_it_is_present(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text("!.agents/skills/tdd\n.agents/skills/tdd\n")
+
+        assert ignore_file.missing([".agents/skills/tdd"]) == ()
+
+    def test_folder_where_the_file_belongs_cannot_be_read(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.mkdir()
+
+        with pytest.raises(IgnoreFileError, match="cannot be read"):
+            ignore_file.missing([".agents/skills/tdd"])
+
+    def test_file_that_is_not_text_cannot_be_read(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_bytes(b"\xff\xfe not text")
+
+        with pytest.raises(IgnoreFileError, match="UTF-8"):
+            ignore_file.missing([".agents/skills/tdd"])
+
+    def test_file_that_cannot_be_written_says_so(self, ignore_file: IgnoreFile) -> None:
+        ignore_file.path.write_text(".venv/\n")
+        ignore_file.path.chmod(0o444)
+
+        with pytest.raises(IgnoreFileError, match="cannot be written"):
+            ignore_file.add([".agents/skills/tdd"])
 
     def test_pattern_already_present_is_not_added_again(
         self, ignore_file: IgnoreFile
