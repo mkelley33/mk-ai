@@ -12,7 +12,8 @@ __MACOSX/
 .env
 .env.*
 
-.claude/
+.claude/*
+!.claude/CLAUDE.md
 *.local.json
 settings.local.json
 mcp.local.json
