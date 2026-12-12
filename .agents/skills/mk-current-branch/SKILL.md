@@ -6,7 +6,9 @@ description: >-
   commit to the current branch or this branch, to work here or in place, or
   says no worktree, skip the worktree, don't create a worktree, don't branch
   off main, or don't switch branches. Overrides any standing instruction to
-  start work in a new worktree.
+  start work in a new worktree, except on the main branch: there it moves
+  uncommitted changes to a new branch, or starts a new worktree when there
+  are none.
 metadata:
   slash-command: /mk-current-branch
 ---
