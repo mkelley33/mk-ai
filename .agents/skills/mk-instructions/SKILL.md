@@ -10,11 +10,11 @@ description: >
   this branch". Do NOT trigger for general "how do I document X" questions, README edits,
   or API-doc generation unrelated to the current branch's diff.
 disable-model-invocation: true
-allowed-tools: Bash(git log:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git merge-base:*)
+allowed-tools: Bash(git log:*) Bash(git diff:*) Bash(git rev-parse:*) Bash(git merge-base:*)
 metadata:
   invocation: explicit-only
   slash-command: /mk-instructions
-  args: [baseBranch]
+  args: baseBranch
 ---
 
 # mk-instructions

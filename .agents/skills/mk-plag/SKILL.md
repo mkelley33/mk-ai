@@ -2,10 +2,11 @@
 name: mk-plag
 description: >
   Rewrites content such that it no longer appears to be plagiarized or contain any ambiguous or non-factual content.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-plag
-  args: [rawContent]
+  args: rawContent
 ---
 
 # fix-plagiarism

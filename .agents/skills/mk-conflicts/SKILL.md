@@ -2,7 +2,6 @@
 name: mk-conflicts
 description: Use immediately when the user mentions Git merge/rebase conflicts to resolve. Do not resolve conflicts directly — invoke this skill first. It runs a plan-first workflow and, for every conflict, presents the user with numbered options and lets them choose which side wins rather than silently merging. Handles imports, tests, lock/generated files (regeneration), config, structs, and deleted-modified files. Examples target TypeScript/React/Next.js/Prisma but apply to any stack.
 metadata:
-  invocation: explicit-only
   slash-command: /mk-conflicts
 ---
 

@@ -2,7 +2,7 @@
 name: mk-commit-message
 description: Generate a commit message to copy based on the recent changes in the current branch that are unstaged, staged, or untracked.
 disable-model-invocation: true
-allowed-tools: Bash(git diff:*), Bash(git log:*), Bash(git status:*), Bash(git add:*)
+allowed-tools: Bash(git diff:*) Bash(git log:*) Bash(git status:*) Bash(git add:*)
 ---
 
 ## Instructions

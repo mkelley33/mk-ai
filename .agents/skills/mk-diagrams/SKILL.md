@@ -1,10 +1,11 @@
 ---
 name: mk-diagrams
 description: Generate architectural diagrams (frontend, backend, sequence, user workflows) and accompanying markdown documentation, rendered to landscape PDFs. Use ONLY when the user explicitly requests architecture diagrams or this skill by name. Do not invoke automatically.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-diagrams
-  args: [rawPrompt]
+  args: rawPrompt
 ---
 
 # Architecture Documentation Generator

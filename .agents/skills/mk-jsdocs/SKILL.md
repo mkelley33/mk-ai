@@ -1,13 +1,12 @@
 ---
 description: Update all public and private interfaces, classes, and signatures with JSDocs comments explaining what a method, function , or class does and what it's parameters are for
 name: mk-jsdocs
-allowed-tools: Read, Grep, Glob, Edit, Bash
+allowed-tools: Read Grep Glob Edit Bash
 disable-model-invocation: true
-triggers:
-  - user
 metadata:
   invocation: explicit-only
   slash-command: /mk-jsdocs
+  triggers: user
 ---
 
 Add JSDoc comments to every interface, class, function, and method — public and private — that lacks one.

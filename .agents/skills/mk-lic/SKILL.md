@@ -1,7 +1,12 @@
 ---
 name: mk-lic
-description: Generate or update license file(s) for a project. It takes two arguments. The first specifies the license type (e.g., MIT, Apache-2.0)
-and the second specifies the name of the person to be credited in the license. It detects the relevant target files, and applies it to the project and all relevant files.
+description: >-
+  Generate or update license file(s) for a project. It takes two arguments.
+  The first specifies the license type (e.g., MIT, Apache-2.0) and the second
+  specifies the name of the person to be credited in the license. It detects
+  the relevant target files, and applies it to the project and all relevant
+  files.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-lic

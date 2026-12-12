@@ -9,10 +9,11 @@ description: >
   "make this prompt more token-efficient: [prompt]", or when the user passes a prompt draft
   and asks for a tighter version. Always use this skill when the user wants a finished,
   copy-paste-ready system or task prompt.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-prompt
-  args: [rawPrompt]
+  args: rawPrompt
 ---
 
 # mk-prompt
