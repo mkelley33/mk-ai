@@ -4,7 +4,7 @@ description: Generate architectural diagrams (frontend, backend, sequence, user 
 metadata:
   invocation: explicit-only
   slash-command: /mk-diagrams
-  args: [rawPrompt]
+  args: rawPrompt
 ---
 
 # Architecture Documentation Generator

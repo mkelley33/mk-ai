@@ -2,7 +2,7 @@
 name: mk-dependabot
 description: Fixes all Dependabot alerts about vulnerabilities on the current branch by remediating them through updating packages/libraries to non-vulnerable versions.
 disable-model-invocation: true
-allowed-tools: Bash(git checkout main), Bash(git checkout chore/fix-dependabot-vulnerabilities), Bash(git checkout -b chore/fix-dependabot-vulnerabilities), Bash(git log:*), Bash(git diff:*), Bash(git push -u origin chore/fix-dependabot-vulnerabilities), Bash(git push origin chore/fix-dependabot-vulnerabilities)
+allowed-tools: Bash(git checkout main) Bash(git checkout chore/fix-dependabot-vulnerabilities) Bash(git checkout -b chore/fix-dependabot-vulnerabilities) Bash(git log:*) Bash(git diff:*) Bash(git push -u origin chore/fix-dependabot-vulnerabilities) Bash(git push origin chore/fix-dependabot-vulnerabilities)
 ---
 
 # Fix Dependabot vulnerabilities

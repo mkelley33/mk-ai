@@ -1,7 +1,7 @@
 ---
 name: mk-pr
 description: Generate a pull request title and description from the current branch's commits.
-allowed-tools: Bash(git log:*), Bash(git diff:*), Bash(git push:*), Bash(gh:*), Bash(source:*), Bash(nvm:*)
+allowed-tools: Bash(git log:*) Bash(git diff:*) Bash(git push:*) Bash(gh:*) Bash(source:*) Bash(nvm:*)
 ---
 
 # Generate PR Title & Description

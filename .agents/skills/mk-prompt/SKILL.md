@@ -12,7 +12,7 @@ description: >
 metadata:
   invocation: explicit-only
   slash-command: /mk-prompt
-  args: [rawPrompt]
+  args: rawPrompt
 ---
 
 # mk-prompt

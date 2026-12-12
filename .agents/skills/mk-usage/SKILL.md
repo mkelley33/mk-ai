@@ -14,7 +14,7 @@ description: >-
   NOT trigger for general Anthropic pricing questions unrelated to the user's own
   logs, or for editing code that merely happens to mention tokens.
 disable-model-invocation: true
-allowed-tools: Bash(source:*), Bash(python3:*), Bash(cat:*), Bash(ls:*), Bash(grep:*), Bash(jq:*), Bash(awk:*), Bash(sort:*), Bash(head:*), Bash(tail:*), Bash(date:*), Bash(du:*), Bash(du -h:*), Bash(find:*), Bash(xargs:*), Bash(readlink:*),
+allowed-tools: Bash(source:*) Bash(python3:*) Bash(cat:*) Bash(ls:*) Bash(grep:*) Bash(jq:*) Bash(awk:*) Bash(sort:*) Bash(head:*) Bash(tail:*) Bash(date:*) Bash(du:*) Bash(du -h:*) Bash(find:*) Bash(xargs:*) Bash(readlink:*)
 ---
 
 # /mk-usage — Subscription vs. API cost comparison

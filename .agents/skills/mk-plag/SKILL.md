@@ -5,7 +5,7 @@ description: >
 metadata:
   invocation: explicit-only
   slash-command: /mk-plag
-  args: [rawContent]
+  args: rawContent
 ---
 
 # fix-plagiarism
