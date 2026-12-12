@@ -27,7 +27,7 @@ Run the following command in the current directory: `gh repo create <org-name>/<
 mk-temp <project-name> <org-name> <template-name>
 ```
 
-Replace `<org-name>` with the name of the organization, `<project-name>` with the name of the project, and `<template-name>` with the name of the template to use. Run the following command to create the project from the specified template.
+Replace `<org-name>` with the name of the organization, `<project-name>` with the name of the project, and `<template-name>` with the name of the template to use.
 
 ## Examples
 
@@ -38,7 +38,8 @@ mk-temp "another-project" "braveneworg" "next-kitchen-sink"
 
 ## Notes
 
-- The skill will automatically detect and remove common template files in the project.
-- It will also set the name of the person to be credited in the project files using the provided argument.
-- The skill requires the name of the person to be credited; omitting it will result in an error.
-- The skill also requires the project name for the README cleanup; omitting it will result in an error.
+- The skill requires the project name; omitting it will result in an error.
+- The org name and the template name are optional and fall back to the defaults described above.
+- The new repository is created as private and cloned into the current directory.
+- The skill requires the GitHub CLI (`gh`) to be installed and authenticated.
+- The skill does not change the generated project's files. Run `/mk-detemp` afterwards to set the credited name and clean up the README.
