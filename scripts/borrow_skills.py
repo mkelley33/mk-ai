@@ -52,8 +52,9 @@ SKILL_FILES = (SKILL_FILE, DISABLED_SKILL_FILE)
 
 IGNORE_FILE = ".gitignore"
 IGNORED_SKILLS_PREFIX = f"{SHARED_HOME}/{SKILLS_FOLDER}/"
+IGNORE_TITLE = "# Locally symlinked third-party skills"
 IGNORE_HEADER = (
-    "# Locally symlinked third-party skills (no trailing slash: a symlink is not a",
+    f"{IGNORE_TITLE} (no trailing slash: a symlink is not a",
     "# directory to git, so a `dir/` pattern would not match it)",
 )
 
@@ -351,37 +352,66 @@ def _skill_links(checkout: Path, folders: Sequence[Path]) -> tuple[Link, ...]:
     return tuple(Link(skills / folder.name, folder) for folder in folders)
 
 
+def _rules(text: str) -> tuple[str, ...]:
+    """List the lines of an ignore file's text, bare of line endings and spaces.
+
+    Only a line feed ends a line, as in git: a form feed stays inside its line.
+    """
+    return tuple(line.strip() for line in text.split("\n"))
+
+
 def _missing_patterns(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
     """List the patterns that the text of an ignore file does not hold yet."""
-    present = {line.strip() for line in text.splitlines()}
+    present = set(_rules(text))
     return tuple(
         pattern for pattern in dict.fromkeys(patterns) if pattern not in present
     )
 
 
+def _block_end(lines: Sequence[str]) -> int | None:
+    """Find the line after the block of borrowed skills, or ``None`` without one.
+
+    The block is the title this script writes and the comments and borrowed
+    skills straight after it. A rule of the person's own under the skills
+    folder, anywhere else in the file, is not part of it.
+    """
+    rules = [line.strip() for line in lines]
+    title = next(
+        (index for index, rule in enumerate(rules) if rule.startswith(IGNORE_TITLE)),
+        None,
+    )
+    if title is None:
+        return None
+    end = title + 1
+    while end < len(rules) and rules[end].startswith(("#", IGNORED_SKILLS_PREFIX)):
+        end += 1
+    return end
+
+
 def _ignore_text_with(text: str, patterns: Sequence[str]) -> str:
     """Add ignore patterns for borrowed skills to the text of an ignore file.
 
-    Each missing pattern goes after the last borrowed skill the text already
-    ignores, or in a new commented block at the end when it ignores none. Text
-    that already holds every pattern is returned as it is.
+    Each missing pattern goes at the end of the block of borrowed skills, or
+    in a new block at the end when the text has none. Every line the text has
+    is kept as it is, and what is added ends its lines the way the text does.
+    Text that already holds every pattern is returned as it is.
     """
     missing = _missing_patterns(text, patterns)
     if not missing:
         return text
-    lines = text.splitlines()
-    borrowed = [
-        index
-        for index, line in enumerate(lines)
-        if line.startswith(IGNORED_SKILLS_PREFIX)
-    ]
-    if borrowed:
-        block_end = borrowed[-1] + 1
-        updated = [*lines[:block_end], *missing, *lines[block_end:]]
+    line_end = "\r" if "\r\n" in text else ""
+    if text and not text.endswith("\n"):
+        text = f"{text}{line_end}\n"
+    lines = text.split("\n")[:-1]
+    added = [f"{pattern}{line_end}" for pattern in missing]
+    block_end = _block_end(lines)
+    if block_end is None:
+        separator = [line_end] if lines and lines[-1].strip() else []
+        header = [f"{line}{line_end}" for line in IGNORE_HEADER]
+        updated = [*lines, *separator, *header, *added]
     else:
-        separator = [""] if lines and lines[-1].strip() else []
-        updated = [*lines, *separator, *IGNORE_HEADER, *missing]
-    return "\n".join(updated) + "\n"
+        updated = [*lines[:block_end], *added, *lines[block_end:]]
+    return "".join(f"{line}\n" for line in updated)
 
 
 @dataclass(frozen=True)
@@ -398,8 +428,13 @@ class IgnoreFile:
     path: Path
 
     def _text(self) -> str:
-        """Read the file, taking a file that does not exist as empty."""
-        return self.path.read_text(encoding="utf-8") if self.path.is_file() else ""
+        """Read the file, taking a file that does not exist as empty.
+
+        Line endings are read as they are, so that they can be kept.
+        """
+        if not self.path.is_file():
+            return ""
+        return self.path.read_text(encoding="utf-8", newline="")
 
     def missing(self, patterns: Sequence[str]) -> tuple[str, ...]:
         """List the patterns the file does not hold yet, without changing it.
@@ -424,7 +459,7 @@ class IgnoreFile:
         text = self._text()
         updated = _ignore_text_with(text, patterns)
         if updated != text:
-            self.path.write_text(updated, encoding="utf-8")
+            self.path.write_text(updated, encoding="utf-8", newline="")
 
 
 @dataclass(frozen=True)

@@ -700,6 +700,75 @@ class TestIgnoreFile:
         assert ".venv/\n" in text
         assert text.endswith(".agents/skills/tdd\n")
 
+    def test_patterns_do_not_join_a_rule_of_the_persons_own_elsewhere(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text(
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n"
+            "\n# mine\n.agents/skills/mk-pr/scratch/\n.venv/\n"
+        )
+
+        ignore_file.add([".agents/skills/tdd"])
+
+        assert ignore_file.path.read_text() == (
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n.agents/skills/tdd\n"
+            "\n# mine\n.agents/skills/mk-pr/scratch/\n.venv/\n"
+        )
+
+    def test_rule_under_the_skills_folder_without_the_header_is_not_a_block(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        before = ".agents/skills/mk-pr/scratch/\n.venv/\n"
+        ignore_file.path.write_text(before)
+
+        ignore_file.add([".agents/skills/tdd"])
+
+        text = ignore_file.path.read_text()
+        assert text.startswith(f"{before}\n{IGNORE_HEADER}")
+        assert text.endswith("\n.agents/skills/tdd\n")
+
+    def test_windows_line_endings_are_kept_and_used_for_what_is_added(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        before = b"node_modules/\r\n*.log\r\n"
+        ignore_file.path.write_bytes(before)
+
+        ignore_file.add([".agents/skills/tdd"])
+
+        after = ignore_file.path.read_bytes()
+        assert after.startswith(before)
+        assert after.endswith(b"\r\n.agents/skills/tdd\r\n")
+        assert after.count(b"\n") == after.count(b"\r\n")
+
+    def test_line_holding_a_form_feed_is_kept_whole(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        before = b"a\x0cb\n*.log\n"
+        ignore_file.path.write_bytes(before)
+
+        ignore_file.add([".agents/skills/tdd"])
+
+        assert ignore_file.path.read_bytes().startswith(before)
+
+    def test_pattern_present_with_windows_line_endings_is_not_added_again(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        before = b".agents/skills/tdd\r\n"
+        ignore_file.path.write_bytes(before)
+
+        ignore_file.add([".agents/skills/tdd"])
+
+        assert ignore_file.path.read_bytes() == before
+
+    def test_pattern_with_a_trailing_slash_does_not_ignore_a_link(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text(".agents/skills/tdd/\n")
+
+        missing = ignore_file.missing([".agents/skills/tdd"])
+
+        assert missing == (".agents/skills/tdd",)
+
     def test_pattern_already_present_is_not_added_again(
         self, ignore_file: IgnoreFile
     ) -> None:
