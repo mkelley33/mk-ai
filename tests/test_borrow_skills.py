@@ -31,25 +31,32 @@ class FakeClock:
     """A clock that only moves when a test moves it."""
 
     def __init__(self) -> None:
+        """Start at an arbitrary time."""
         self.now = 100.0
 
     def __call__(self) -> float:
+        """Return the time the clock stands at, in seconds."""
         return self.now
 
 
 class FakeGit:
     """An in-memory stand-in for git that builds a checkout's folders on clone."""
 
-    def __init__(self, clock: FakeClock, repositories: dict[str, tuple[str, ...]]):
+    def __init__(
+        self, clock: FakeClock, repositories: dict[str, tuple[str, ...]]
+    ) -> None:
+        """Know ``repositories``: each URL with the skill folders it holds."""
         self._clock = clock
         self.repositories = repositories
         self.origins: dict[Path, str] = {}
         self.clones: list[tuple[str, str, Path]] = []
 
     def origin_of(self, checkout: Path) -> str | None:
+        """Return the repository ``checkout`` was recorded as cloned from."""
         return self.origins.get(checkout)
 
     def clone(self, repository: str, branch: str, checkout: Path) -> None:
+        """Create the skill folders of ``repository``, taking ``CLONE_SECONDS``."""
         self._clock.now += CLONE_SECONDS
         if repository not in self.repositories:
             raise CloneError(f"repository {repository} not found")
@@ -121,6 +128,7 @@ def home(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def clock() -> FakeClock:
+    """A clock that stands still until a clone moves it."""
     return FakeClock()
 
 
@@ -138,11 +146,13 @@ def git(clock: FakeClock) -> FakeGit:
 
 @pytest.fixture
 def archify(home: Path) -> SkillSource:
+    """A skill source that names its one skill folder outright."""
     return source(home, "archify", ARCHIFY_URL, "archify")
 
 
 @pytest.fixture
 def pocock(home: Path) -> SkillSource:
+    """A skill source that offers every skill folder inside one folder."""
     return source(home, "matt-pocock", POCOCK_URL, "skills/engineering/*")
 
 
@@ -150,12 +160,14 @@ class Borrowing:
     """Runs borrowing against one fake checkout, collecting what it reports."""
 
     def __init__(self, checkout: Path, git: FakeGit, clock: FakeClock) -> None:
+        """Borrow into ``checkout`` with a fake git and a fake clock."""
         self.checkout = checkout
         self.git = git
         self.clock = clock
         self.lines: list[str] = []
 
     def __call__(self, *sources: SkillSource, dry_run: bool = False) -> int:
+        """Borrow from ``sources`` and return the exit code of the run."""
         self.lines.clear()
         return borrow_skills(
             self.checkout,
@@ -176,11 +188,13 @@ class Borrowing:
         return sorted(path.name for path in skills.iterdir() if path.is_symlink())
 
     def ignore_file(self) -> Path:
+        """The path of the checkout's ignore file."""
         return self.checkout / ".gitignore"
 
 
 @pytest.fixture
 def borrow(checkout: Path, git: FakeGit, clock: FakeClock) -> Borrowing:
+    """Borrowing into the fake checkout, with the fake git and clock."""
     return Borrowing(checkout, git, clock)
 
 
@@ -1244,6 +1258,7 @@ class TestRunningFromTheManifest:
     """Running against a manifest file, as the command line does."""
 
     def manifest(self, tmp_path: Path, text: str) -> Path:
+        """Write ``text`` as a manifest file and return its path."""
         path = tmp_path / "third-party-skills.json"
         path.write_text(text)
         return path
@@ -1251,6 +1266,7 @@ class TestRunningFromTheManifest:
     def borrow_from(
         self, checkout: Path, home: Path, manifest: Path, git: FakeGit
     ) -> int:
+        """Run against ``manifest``, keeping what is reported in ``lines``."""
         self.lines: list[str] = []
         return run(
             checkout,
@@ -1331,6 +1347,7 @@ class TestSubprocessGit:
         origin.mkdir()
 
         def commit(text: str) -> None:
+            """Commit ``text`` as the content of the one tracked file."""
             (origin / "BRANCH").write_text(text)
             run_git(origin, "add", "BRANCH")
             run_git(origin, "commit", "--message", text.strip())
