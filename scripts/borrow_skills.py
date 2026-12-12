@@ -211,6 +211,32 @@ class _SkillFolders:
     unmatched: tuple[str, ...]
     unused_exceptions: tuple[str, ...]
 
+    @property
+    def missing_reasons(self) -> tuple[str, ...]:
+        """Say which skills entries found no skill folder, one reason each."""
+        return tuple(
+            f"{self.source.name} has no skill folder matching {skills_entry!r} "
+            f"in {self.source.checkout}"
+            for skills_entry in self.unmatched
+        )
+
+    @property
+    def left_out_lines(self) -> tuple[str, ...]:
+        """Report each skill folder that was left out, with its full path."""
+        return tuple(
+            f"left out: {folder} (an exception of {self.source.name})"
+            for folder in self.left_out
+        )
+
+    @property
+    def unused_exception_lines(self) -> tuple[str, ...]:
+        """Report each exception that left nothing out."""
+        return tuple(
+            f"nothing to leave out: {self.source.name} has no skill folder "
+            f"named {name!r}"
+            for name in self.unused_exceptions
+        )
+
 
 def _required_text(entry: Mapping[str, object], field: str, where: str) -> str:
     """Read a field of a manifest entry that must be a non-empty string."""
@@ -574,12 +600,7 @@ class _Borrowing:
         missing = refusal(
             "Nothing was linked. These skills are not in their checkouts:",
             MISSING_LABEL,
-            [
-                f"{folders.source.name} has no skill folder matching "
-                f"{skills_entry!r} in {folders.source.checkout}"
-                for folders in self.found
-                for skills_entry in folders.unmatched
-            ],
+            [reason for folders in self.found for reason in folders.missing_reasons],
         )
         return (*missing, *self.foreseen.refusal)
 
@@ -593,16 +614,11 @@ class _Borrowing:
         ignored = "would ignore" if dry_run else "ignored"
         return (
             *self.link_plan.lines(dry_run=dry_run),
+            *(line for folders in self.found for line in folders.left_out_lines),
             *(
-                f"left out: {folder} (an exception of {folders.source.name})"
+                line
                 for folders in self.found
-                for folder in folders.left_out
-            ),
-            *(
-                f"nothing to leave out: {folders.source.name} has no skill "
-                f"folder named {name!r}"
-                for folders in self.found
-                for name in folders.unused_exceptions
+                for line in folders.unused_exception_lines
             ),
             *(
                 f"would link: {skills_entry.written!r} from {source.checkout} "
@@ -615,6 +631,20 @@ class _Borrowing:
                 for pattern in self.to_ignore
             ),
         )
+
+    def carry_out(self) -> None:
+        """Ignore the links, then create them: the one step that changes anything.
+
+        The ignore file is written first, so a run that cannot write it stops
+        before any link exists, and git is never shown a link it was not told
+        to ignore.
+
+        Raises:
+            IgnoreFileError: If the ignore file cannot be written. No link has
+                been created then.
+        """
+        self.ignore_file.add(self.to_ignore)
+        create_links(self.link_plan)
 
 
 def _named_folders(source: SkillSource) -> tuple[Path, ...]:
@@ -653,21 +683,6 @@ def _plan_borrowing(
         [link.destination.relative_to(checkout).as_posix() for link in link_plan.links]
     )
     return _Borrowing(found, tuple(unread), link_plan, foreseen, ignore_file, to_ignore)
-
-
-def _carry_out(borrowing: _Borrowing) -> None:
-    """Ignore the links, then create them: the one step that changes anything.
-
-    The ignore file is written first, so a run that cannot write it stops
-    before any link exists, and git is never shown a link it was not told to
-    ignore.
-
-    Raises:
-        IgnoreFileError: If the ignore file cannot be written. No link has
-            been created then.
-    """
-    borrowing.ignore_file.add(borrowing.to_ignore)
-    create_links(borrowing.link_plan)
 
 
 def _elapsed(seconds: float) -> str:
@@ -804,7 +819,7 @@ def borrow_skills(
             if borrowing.refusal:
                 return _refused(*borrowing.refusal)
         if not dry_run:
-            _carry_out(borrowing)
+            borrowing.carry_out()
     except CloneError as error:
         return _refused(
             str(error),
