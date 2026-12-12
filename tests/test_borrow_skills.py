@@ -614,6 +614,24 @@ class TestRefusing:
         assert borrow(archify) == 1
         assert borrow.git.clones == []
 
+    def test_conflict_that_two_sources_share_is_listed_once(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        twin = SkillSource(
+            name="twin",
+            repository=POCOCK_URL,
+            branch="main",
+            checkout=archify.checkout,
+            skills=archify.skills,
+        )
+        archify.checkout.parent.mkdir(parents=True)
+        archify.checkout.write_text("not a folder\n")
+
+        borrow(archify, twin)
+
+        conflict = f"conflict: {archify.checkout} is not a folder"
+        assert borrow.lines.count(conflict) == 1
+
     def test_repository_skill_of_the_same_name_is_never_replaced(
         self, borrow: Borrowing, home: Path
     ) -> None:
