@@ -578,6 +578,16 @@ class TestIgnoring:
             f"ignored: .agents/skills/archify in {borrow.ignore_file()}" in borrow.lines
         )
 
+    def test_ignore_file_that_cannot_be_read_stops_the_run_before_any_link(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.ignore_file().write_bytes(b"\xff\xfe not text")
+
+        with pytest.raises(UnicodeDecodeError):
+            borrow(archify)
+
+        assert borrow.borrowed() == []
+
     def test_existing_ignore_rules_are_kept(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:

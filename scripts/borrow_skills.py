@@ -35,7 +35,7 @@ from checkout import (
     SKILLS_FOLDER,
     worktree_refusal,
 )
-from links import Link, create_links, plan_links
+from links import Link, LinkPlan, create_links, plan_links
 
 DEFAULT_MANIFEST = DEFAULT_CHECKOUT / "scripts" / "third-party-skills.json"
 MANIFEST_FIELDS = frozenset(
@@ -104,7 +104,7 @@ class SkillSource:
     excluded: tuple[str, ...] = ()
 
 
-class CheckoutState(Enum):
+class _CheckoutState(Enum):
     """What currently occupies a skill source's checkout folder."""
 
     MISSING = "missing"
@@ -113,27 +113,29 @@ class CheckoutState(Enum):
 
 
 @dataclass(frozen=True)
-class CheckoutInspection:
+class _CheckoutInspection:
     """The state of one skill source's checkout, with the blocker if any."""
 
     source: SkillSource
-    state: CheckoutState
+    state: _CheckoutState
     blocker: str = ""
 
 
 @dataclass(frozen=True)
-class SkillFolders:
+class _SkillFolders:
     """What a skill source's entries found in its checkout.
 
     Attributes:
+        source: The skill source whose checkout was searched.
         folders: The skill folders to borrow.
         left_out: The skill folders found but excluded by the skill source.
-        problems: One line for each skills entry that found no skill folder.
+        unmatched: The skills entries that found no skill folder.
     """
 
+    source: SkillSource
     folders: tuple[Path, ...]
     left_out: tuple[Path, ...]
-    problems: tuple[str, ...]
+    unmatched: tuple[str, ...]
 
 
 def _required_text(entry: Mapping[str, object], field: str, where: str) -> str:
@@ -250,29 +252,29 @@ def parse_manifest(text: str, home: Path) -> tuple[SkillSource, ...]:
     return sources
 
 
-def inspect_checkout(source: SkillSource, git: Git) -> CheckoutInspection:
+def _inspect_checkout(source: SkillSource, git: Git) -> _CheckoutInspection:
     """Report whether a skill source's checkout is missing, cloned, or blocked."""
     checkout = source.checkout
     if not checkout.exists() and not checkout.is_symlink():
-        return CheckoutInspection(source, CheckoutState.MISSING)
+        return _CheckoutInspection(source, _CheckoutState.MISSING)
     if not checkout.is_dir():
-        return CheckoutInspection(
-            source, CheckoutState.BLOCKED, f"{checkout} is not a folder"
+        return _CheckoutInspection(
+            source, _CheckoutState.BLOCKED, f"{checkout} is not a folder"
         )
     origin = git.origin_of(checkout)
     if origin is None:
-        return CheckoutInspection(
+        return _CheckoutInspection(
             source,
-            CheckoutState.BLOCKED,
+            _CheckoutState.BLOCKED,
             f"{checkout} is not a checkout of {source.repository}",
         )
     if origin != source.repository:
-        return CheckoutInspection(
+        return _CheckoutInspection(
             source,
-            CheckoutState.BLOCKED,
+            _CheckoutState.BLOCKED,
             f"{checkout} is a checkout of {origin}, not {source.repository}",
         )
-    return CheckoutInspection(source, CheckoutState.CLONED)
+    return _CheckoutInspection(source, _CheckoutState.CLONED)
 
 
 def _holds_skill(folder: Path) -> bool:
@@ -292,33 +294,22 @@ def _matching_folders(source: SkillSource, skills_entry: str) -> tuple[Path, ...
     )
 
 
-def skill_folders(source: SkillSource) -> SkillFolders:
-    """Find the skill folders a cloned skill source offers.
-
-    Args:
-        source: A skill source whose checkout exists.
-
-    Returns:
-        Every folder its skills entries name that holds a skill file, split
-        into those to borrow and those the skill source leaves out, and one
-        problem line for each entry that names no such folder.
-    """
+def _skill_folders(source: SkillSource) -> _SkillFolders:
+    """Find the skill folders a skill source offers. Its checkout must exist."""
     matched: list[Path] = []
-    problems: list[str] = []
+    unmatched: list[str] = []
     for skills_entry in source.skills:
         matches = _matching_folders(source, skills_entry)
         matched.extend(matches)
         if not matches:
-            problems.append(
-                f"missing: {source.name} has no skill folder matching "
-                f"{skills_entry!r} in {source.checkout}"
-            )
+            unmatched.append(skills_entry)
     # Two entries can name one folder; it is still one skill.
     distinct = tuple(dict.fromkeys(matched))
-    return SkillFolders(
+    return _SkillFolders(
+        source=source,
         folders=tuple(f for f in distinct if f.name not in source.excluded),
         left_out=tuple(f for f in distinct if f.name in source.excluded),
-        problems=tuple(problems),
+        unmatched=tuple(unmatched),
     )
 
 
@@ -404,6 +395,97 @@ class IgnoreFile:
             self.path.write_text(updated, encoding="utf-8")
 
 
+@dataclass(frozen=True)
+class _Borrowing:
+    """Everything a run would do, decided before any of it is done.
+
+    A dry run reports it and stops there; a real run carries it out first.
+
+    Attributes:
+        found: What each skill source that has a checkout offers.
+        unread: The skill sources with no checkout to read, as in a dry run
+            before their first clone.
+        link_plan: The links to create, and whatever stands in their way.
+        ignore_file: The file that keeps the links out of git.
+        to_ignore: The patterns that file lacks.
+    """
+
+    found: tuple[_SkillFolders, ...]
+    unread: tuple[SkillSource, ...]
+    link_plan: LinkPlan
+    ignore_file: IgnoreFile
+    to_ignore: tuple[str, ...]
+
+    @property
+    def refusal(self) -> tuple[str, ...]:
+        """The lines that refuse the run, or none when it can go ahead."""
+        missing = tuple(
+            f"missing: {folders.source.name} has no skill folder matching "
+            f"{skills_entry!r} in {folders.source.checkout}"
+            for folders in self.found
+            for skills_entry in folders.unmatched
+        )
+        if missing:
+            return (
+                "Nothing was linked. These skills are not in their checkouts:",
+                *missing,
+            )
+        return self.link_plan.refusal
+
+    def lines(self, *, dry_run: bool) -> tuple[str, ...]:
+        """Report every link, skill left out, and ignore pattern, in that order.
+
+        Args:
+            dry_run: Word what is not in place yet as something that would be
+                done, not something that was.
+        """
+        ignored = "would ignore" if dry_run else "ignored"
+        return (
+            *self.link_plan.lines(dry_run=dry_run),
+            *(
+                f"left out: {folder} (an exception of {folders.source.name})"
+                for folders in self.found
+                for folder in folders.left_out
+            ),
+            *(
+                f"would link: {skills_entry!r} from {source.checkout} once cloned"
+                for source in self.unread
+                for skills_entry in source.skills
+            ),
+            *(
+                f"{ignored}: {pattern} in {self.ignore_file.path}"
+                for pattern in self.to_ignore
+            ),
+        )
+
+
+def _plan_borrowing(
+    checkout: Path, cloned: Sequence[SkillSource], unread: Sequence[SkillSource]
+) -> _Borrowing:
+    """Decide what a run would do with the checkouts it can read.
+
+    Only reads: the checkouts of ``cloned``, the destinations of the links, and
+    the ignore file of ``checkout``.
+    """
+    found = tuple(_skill_folders(source) for source in cloned)
+    link_plan = plan_links(
+        _skill_links(
+            checkout, [folder for folders in found for folder in folders.folders]
+        )
+    )
+    ignore_file = IgnoreFile(checkout / IGNORE_FILE)
+    to_ignore = ignore_file.missing(
+        [link.destination.relative_to(checkout).as_posix() for link in link_plan.links]
+    )
+    return _Borrowing(found, tuple(unread), link_plan, ignore_file, to_ignore)
+
+
+def _carry_out(borrowing: _Borrowing) -> None:
+    """Create the links and ignore them: the one step that changes anything."""
+    create_links(borrowing.link_plan)
+    borrowing.ignore_file.add(borrowing.to_ignore)
+
+
 def _elapsed(seconds: float) -> str:
     """Format a duration for a report line."""
     return f"{seconds:.1f}s"
@@ -422,23 +504,27 @@ def _refuse(report: Report, lines: Sequence[str]) -> int:
 
 
 def _clone_missing(
-    inspections: Sequence[CheckoutInspection],
+    inspections: Sequence[_CheckoutInspection],
     git: Git,
     *,
     dry_run: bool,
     clock: Clock,
     report: Report,
-) -> bool:
+) -> tuple[SkillSource, ...] | None:
     """Clone every missing checkout, reporting one numbered step per source.
 
     Returns:
-        ``False`` as soon as one clone fails, ``True`` otherwise.
+        The skill sources whose checkouts exist afterwards, which in a dry run
+        leaves out those it would have cloned, or ``None`` as soon as one
+        clone fails.
     """
+    cloned: list[SkillSource] = []
     for position, inspection in enumerate(inspections, start=1):
         source = inspection.source
         step = f"[{position}/{len(inspections)}] {source.name}"
-        if inspection.state is CheckoutState.CLONED:
+        if inspection.state is _CheckoutState.CLONED:
             report(f"{step}: already cloned at {source.checkout}")
+            cloned.append(source)
             continue
         where = f"{source.repository} into {source.checkout}"
         if dry_run:
@@ -451,24 +537,10 @@ def _clone_missing(
         except CloneError as error:
             took = _elapsed(clock() - started)
             report(f"{step}: clone failed after {took}: {error}")
-            return False
+            return None
         report(f"{step}: cloned in {_elapsed(clock() - started)}")
-    return True
-
-
-def _ignore_skills(
-    checkout: Path, links: Sequence[Link], *, dry_run: bool, report: Report
-) -> None:
-    """Make git ignore each link, reporting every pattern that had to be added."""
-    ignore_file = IgnoreFile(checkout / IGNORE_FILE)
-    missing = ignore_file.missing(
-        [link.destination.relative_to(checkout).as_posix() for link in links]
-    )
-    if not dry_run:
-        ignore_file.add(missing)
-    verb = "would ignore" if dry_run else "ignored"
-    for pattern in missing:
-        report(f"{verb}: {pattern} in {ignore_file.path}")
+        cloned.append(source)
+    return tuple(cloned)
 
 
 def borrow_skills(
@@ -482,9 +554,10 @@ def borrow_skills(
 ) -> int:
     """Clone each missing skill source, then link every skill into ``checkout``.
 
-    Checkout conflicts are found before anything is cloned. Link conflicts can
-    only be found once every checkout exists, and are found before any link is
-    created, so a run either creates every missing link or none.
+    Checkout conflicts are found before anything is cloned. Once the checkouts
+    exist, everything else the run would do is decided before any of it is
+    done: a run either creates every missing link and ignores it, or changes
+    nothing. A dry run reports that decision and stops.
 
     Args:
         checkout: The root folder of the primary checkout.
@@ -499,11 +572,11 @@ def borrow_skills(
         conflict, a missing skill, or a failed clone stopped the run.
     """
     started = clock()
-    inspections = tuple(inspect_checkout(source, git) for source in sources)
+    inspections = tuple(_inspect_checkout(source, git) for source in sources)
     blocked = tuple(
         f"conflict: {inspection.blocker}"
         for inspection in inspections
-        if inspection.state is CheckoutState.BLOCKED
+        if inspection.state is _CheckoutState.BLOCKED
     )
     if blocked:
         return _refuse(
@@ -514,9 +587,10 @@ def borrow_skills(
                 *blocked,
             ),
         )
-    if not _clone_missing(
+    cloned = _clone_missing(
         inspections, git, dry_run=dry_run, clock=clock, report=report
-    ):
+    )
+    if cloned is None:
         return _refuse(
             report,
             (
@@ -525,49 +599,21 @@ def borrow_skills(
             ),
         )
 
-    # A dry run clones nothing, so a missing checkout's skills are still unknown.
-    uncloned = tuple(
-        inspection.source
-        for inspection in inspections
-        if dry_run and inspection.state is CheckoutState.MISSING
-    )
-    cloned = tuple(source for source in sources if source not in uncloned)
-    found = tuple(skill_folders(source) for source in cloned)
-    problems = tuple(problem for folders in found for problem in folders.problems)
-    if problems:
-        return _refuse(
-            report,
-            (
-                "Nothing was linked. These skills are not in their checkouts:",
-                *problems,
-            ),
-        )
-    plan = plan_links(
-        _skill_links(
-            checkout, tuple(folder for folders in found for folder in folders.folders)
-        )
-    )
-    if plan.conflicts:
-        return _refuse(report, plan.refusal)
-
+    unread = tuple(source for source in sources if source not in cloned)
+    borrowing = _plan_borrowing(checkout, cloned, unread)
+    if borrowing.refusal:
+        return _refuse(report, borrowing.refusal)
     if not dry_run:
-        create_links(plan)
-    for line in plan.lines(dry_run=dry_run):
+        _carry_out(borrowing)
+    for line in borrowing.lines(dry_run=dry_run):
         report(line)
-    for source, folders in zip(cloned, found, strict=True):
-        for folder in folders.left_out:
-            report(f"left out: {folder} (an exception of {source.name})")
-    for source in uncloned:
-        for skills_entry in source.skills:
-            report(f"would link: {skills_entry!r} from {source.checkout} once cloned")
-    _ignore_skills(checkout, plan.links, dry_run=dry_run, report=report)
 
     took = _elapsed(clock() - started)
     if dry_run:
         report(f"Dry run finished in {took}: nothing was changed.")
         return EXIT_OK
     report(
-        f"Borrowed {_count(len(plan.links), 'skill')} from "
+        f"Borrowed {_count(len(borrowing.link_plan.links), 'skill')} from "
         f"{_count(len(sources), 'skill source')} in {took}."
     )
     report(f"Run `{LINK_AGENT_FILES_COMMAND}` to link them into your agent homes.")
