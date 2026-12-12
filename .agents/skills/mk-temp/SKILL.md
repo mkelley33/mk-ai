@@ -27,7 +27,7 @@ Run the following command in the current directory: `gh repo create <org-name>/<
 mk-temp <project-name> <org-name> <template-name>
 ```
 
-Replace `<org-name>` with the name of the organization, `<project-name>` with the name of the project, and `<template-name>` with the name of the template to use. Run the following command to create the project from the specified template.
+Replace `<org-name>` with the name of the organization, `<project-name>` with the name of the project, and `<template-name>` with the name of the template to use.
 
 ## Examples
 
