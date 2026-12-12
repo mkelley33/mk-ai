@@ -315,9 +315,11 @@ def skill_folders(source: SkillSource) -> SkillFolders:
                 f"missing: {source.name} has no skill folder matching "
                 f"{skills_entry!r} in {source.checkout}"
             )
+    # Two entries can name one folder; it is still one skill.
+    distinct = tuple(dict.fromkeys(matched))
     return SkillFolders(
-        folders=tuple(f for f in matched if f.name not in source.excluded),
-        left_out=tuple(f for f in matched if f.name in source.excluded),
+        folders=tuple(f for f in distinct if f.name not in source.excluded),
+        left_out=tuple(f for f in distinct if f.name in source.excluded),
         problems=tuple(problems),
     )
 

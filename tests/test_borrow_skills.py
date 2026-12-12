@@ -455,6 +455,23 @@ class TestLeavingSkillsOut:
         assert borrow.borrowed() == ["tdd", "triage"]
         assert not any(line.startswith("left out:") for line in borrow.lines)
 
+    def test_skill_left_out_is_reported_once_when_two_entries_match_it(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        pocock = source(
+            home,
+            "matt-pocock",
+            POCOCK_URL,
+            "skills/engineering/*",
+            "skills/engineering/tdd",
+            excluded=("tdd",),
+        )
+
+        borrow(pocock)
+
+        left_out = [line for line in borrow.lines if line.startswith("left out:")]
+        assert len(left_out) == 1
+
     def test_leaving_out_every_match_is_not_reported_as_missing(
         self, borrow: Borrowing, home: Path
     ) -> None:
