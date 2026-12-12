@@ -89,3 +89,8 @@ Ask for approval before:
   uses them: one such run cloned four real repositories into a temp folder.
   Make the first failing run one that cannot reach real state, for example by
   passing an option the entry point does not accept yet.
+- **Order two changes so that a failure between them leaves the harmless
+  half.** A step that created links and then wrote the patterns ignoring them
+  left unignored links behind when the write failed. Written the other way
+  round, the worst a failure leaves is a pattern that ignores nothing. Decide
+  the order by asking what remains if the second change never happens.
