@@ -15,19 +15,24 @@ creates nothing, reports every conflict, and exits with status 1.
 import argparse
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 from checkout import (
     DEFAULT_CHECKOUT,
-    EXIT_OK,
-    EXIT_REFUSED,
     SHARED_HOME,
     SKILLS_FOLDER,
     skill_names,
     worktree_refusal,
 )
 from links import Link, LinkState, create_links, inspect_link, plan_links
+from result import (
+    EXIT_OK,
+    EXIT_REFUSED,
+    MISSING_LABEL,
+    Result,
+    print_result,
+    refusal,
+)
 
 CLAUDE_HOME = ".claude"
 USER_AGENTS_SOURCE = "USER_AGENTS.md"
@@ -39,14 +44,6 @@ COMPANION_FILE = "CRITICAL_THINKING_PARTNER.md"
 SHARED_HOME_FROM_CLAUDE = Path("..") / SHARED_HOME
 # What a link inside the Claude skills folder stores to reach a shared skill.
 SHARED_SKILLS_FROM_CLAUDE_SKILLS = Path("..") / ".." / SHARED_HOME / SKILLS_FOLDER
-
-
-@dataclass(frozen=True)
-class Result:
-    """The outcome of one run: an exit code and the lines to report."""
-
-    exit_code: int
-    lines: tuple[str, ...]
 
 
 def desired_links(checkout: Path, home: Path) -> tuple[Link, ...]:
@@ -125,22 +122,17 @@ def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
         missing source or conflict, in which case nothing was created.
     """
     links = desired_links(checkout, home)
-    missing_sources = tuple(
-        link.target
-        for link in links
-        if link.target.is_absolute() and not link.target.exists()
+    missing_sources = refusal(
+        "Nothing was linked. This checkout does not hold every agent file:",
+        MISSING_LABEL,
+        [
+            f"{link.target} is not in this checkout"
+            for link in links
+            if link.target.is_absolute() and not link.target.exists()
+        ],
     )
     if missing_sources:
-        return Result(
-            EXIT_REFUSED,
-            (
-                "Nothing was linked. This checkout does not hold every agent file:",
-                *(
-                    f"missing: {path} is not in this checkout"
-                    for path in missing_sources
-                ),
-            ),
-        )
+        return Result(EXIT_REFUSED, missing_sources)
 
     plan = plan_links(links)
     if plan.conflicts:
@@ -211,9 +203,9 @@ def run(
         is refused in every mode, because its links would break once the
         worktree is removed.
     """
-    refusal = worktree_refusal(checkout)
-    if refusal:
-        return Result(EXIT_REFUSED, refusal)
+    wrong_checkout = worktree_refusal(checkout)
+    if wrong_checkout:
+        return Result(EXIT_REFUSED, wrong_checkout)
     if unlink:
         return unlink_agent_files(checkout, home, dry_run=dry_run)
     return link_agent_files(checkout, home, dry_run=dry_run)
@@ -258,16 +250,14 @@ def main(
     """
     arguments = _parse_arguments(argv)
     home = Path.home() if arguments.home is None else arguments.home
-    result = run(
-        checkout,
-        home.expanduser().absolute(),
-        unlink=arguments.unlink,
-        dry_run=arguments.dry_run,
+    return print_result(
+        run(
+            checkout,
+            home.expanduser().absolute(),
+            unlink=arguments.unlink,
+            dry_run=arguments.dry_run,
+        )
     )
-    stream = sys.stdout if result.exit_code == EXIT_OK else sys.stderr
-    for line in result.lines:
-        print(line, file=stream)
-    return result.exit_code
 
 
 if __name__ == "__main__":

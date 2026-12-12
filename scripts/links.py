@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from result import CONFLICT_LABEL, refusal
+
 REFUSAL_HEADING = "Nothing was linked. Move these out of the way and run it again:"
 
 
@@ -103,12 +105,7 @@ class LinkPlan:
     @property
     def refusal(self) -> tuple[str, ...]:
         """The lines that refuse the plan: a heading and its conflicts, or none."""
-        if not self.conflicts:
-            return ()
-        return (
-            REFUSAL_HEADING,
-            *(f"conflict: {conflict}" for conflict in self.conflicts),
-        )
+        return refusal(REFUSAL_HEADING, CONFLICT_LABEL, self.conflicts)
 
     def lines(self, *, dry_run: bool) -> tuple[str, ...]:
         """Report each link with the full paths of its destination and target.

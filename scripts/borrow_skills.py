@@ -27,8 +27,6 @@ from typing import Protocol, Self
 
 from checkout import (
     DEFAULT_CHECKOUT,
-    EXIT_OK,
-    EXIT_REFUSED,
     GIT_ENTRY,
     SHARED_HOME,
     SKILL_FILE,
@@ -36,6 +34,7 @@ from checkout import (
     worktree_refusal,
 )
 from links import Link, LinkPlan, create_links, plan_links
+from result import CONFLICT_LABEL, EXIT_OK, EXIT_REFUSED, MISSING_LABEL, refusal
 
 # Where a checkout keeps its list of skill sources.
 MANIFEST = Path("scripts") / "third-party-skills.json"
@@ -552,18 +551,17 @@ class _Borrowing:
         Every reason is given at once: each skill that is not in its checkout,
         then each conflict.
         """
-        missing = tuple(
-            f"missing: {folders.source.name} has no skill folder matching "
-            f"{skills_entry!r} in {folders.source.checkout}"
-            for folders in self.found
-            for skills_entry in folders.unmatched
+        missing = refusal(
+            "Nothing was linked. These skills are not in their checkouts:",
+            MISSING_LABEL,
+            [
+                f"{folders.source.name} has no skill folder matching "
+                f"{skills_entry!r} in {folders.source.checkout}"
+                for folders in self.found
+                for skills_entry in folders.unmatched
+            ],
         )
-        heading = (
-            ("Nothing was linked. These skills are not in their checkouts:",)
-            if missing
-            else ()
-        )
-        return (*heading, *missing, *self.foreseen.refusal)
+        return (*missing, *self.foreseen.refusal)
 
     def lines(self, *, dry_run: bool) -> tuple[str, ...]:
         """Report every link, exception, and ignore pattern, in that order.
@@ -747,20 +745,17 @@ def borrow_skills(
     """
     started = clock()
     inspections = tuple(_inspect_checkout(source, git) for source in sources)
-    blocked = tuple(
-        f"conflict: {inspection.blocker}"
-        for inspection in inspections
-        if inspection.state is _CheckoutState.BLOCKED
+    blocked = refusal(
+        "Nothing was cloned or linked. Move these out of the way and run it again:",
+        CONFLICT_LABEL,
+        [
+            inspection.blocker
+            for inspection in inspections
+            if inspection.state is _CheckoutState.BLOCKED
+        ],
     )
     if blocked:
-        return _refuse(
-            report,
-            (
-                "Nothing was cloned or linked. Move these out of the way and run "
-                "it again:",
-                *blocked,
-            ),
-        )
+        return _refuse(report, blocked)
 
     def plan(readable: Sequence[SkillSource]) -> _Borrowing:
         unread = tuple(source for source in sources if source not in readable)

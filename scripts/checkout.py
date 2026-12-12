@@ -17,10 +17,6 @@ GIT_ENTRY = ".git"
 GIT_DIR_PREFIX = "gitdir:"
 GIT_WORKTREES_FOLDER = "worktrees"
 
-# The exit codes every script of this checkout ends with.
-EXIT_OK = 0
-EXIT_REFUSED = 1
-
 
 def primary_checkout_for(checkout: Path) -> Path | None:
     """Find the primary checkout that ``checkout`` is a linked worktree of.
