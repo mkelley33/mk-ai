@@ -6,6 +6,7 @@ description: >-
   specifies the name of the person to be credited in the license. It detects
   the relevant target files, and applies it to the project and all relevant
   files.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-lic

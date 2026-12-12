@@ -6,6 +6,7 @@ description: >-
   name, it should default to the current directory name if not provided. The
   third argument should be the template name, it should default to
   `next-kitchen-sink` if not provided.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-temp

@@ -5,6 +5,7 @@ description: >
   directories easily by specifying the source and target paths. The source
   should be the existing file or directory you want to link from, and the target
   should be the desired symlink location.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-sym

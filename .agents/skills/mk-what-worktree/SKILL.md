@@ -1,6 +1,7 @@
 ---
 name: mk-what-worktree
 description: Determine the current Git worktree for the project. It helps identify the active worktree and related information for the project repository.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-what-worktree

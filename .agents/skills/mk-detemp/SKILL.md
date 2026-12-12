@@ -1,6 +1,7 @@
 ---
 name: mk-detemp
 description: Update the name of the person to be credited in the project files using the first argument. Clean up the README file, giving it the second argument as the project name.
+disable-model-invocation: true
 metadata:
   invocation: explicit-only
   slash-command: /mk-detemp
