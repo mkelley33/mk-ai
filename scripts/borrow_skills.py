@@ -29,8 +29,9 @@ from checkout import (
     DEFAULT_CHECKOUT,
     GIT_ENTRY,
     SHARED_HOME,
-    SKILL_FILE,
     SKILLS_FOLDER,
+    holds_disabled_skill,
+    holds_skill,
     worktree_refusal,
 )
 from links import Link, LinkPlan, create_links, plan_links
@@ -52,10 +53,6 @@ MANIFEST_FIELDS = frozenset(
 )
 HOME_PREFIX = "~/"
 ANY_FOLDER = "*"
-
-DISABLED_SKILL_FILE = "SKILL_DISABLED.md"
-# A disabled skill is still borrowed, so that enabling it later needs no new link.
-SKILL_FILES = (SKILL_FILE, DISABLED_SKILL_FILE)
 
 IGNORE_FILE = ".gitignore"
 NEGATION = "!"
@@ -327,19 +324,23 @@ def _inspect_checkout(source: SkillSource, git: Git) -> _CheckoutInspection:
     return _CheckoutInspection(source, _CheckoutState.CLONED)
 
 
-def _holds_skill(folder: Path) -> bool:
-    """Tell whether ``folder`` holds a skill file, enabled or disabled."""
-    return any((folder / name).is_file() for name in SKILL_FILES)
+def _can_be_borrowed(folder: Path) -> bool:
+    """Tell whether ``folder`` is a skill to borrow, enabled or disabled.
+
+    A disabled skill is still borrowed, so that enabling it later needs no
+    new link.
+    """
+    return holds_skill(folder) or holds_disabled_skill(folder)
 
 
 def _matching_folders(source: SkillSource, entry: SkillsEntry) -> tuple[Path, ...]:
     """List the skill folders one skills entry names in a cloned checkout."""
     folder = source.checkout / entry.folder
     if not entry.every_folder_inside:
-        return (folder,) if _holds_skill(folder) else ()
+        return (folder,) if _can_be_borrowed(folder) else ()
     if not folder.is_dir():
         return ()
-    return tuple(sorted(child for child in folder.iterdir() if _holds_skill(child)))
+    return tuple(sorted(child for child in folder.iterdir() if _can_be_borrowed(child)))
 
 
 def _skill_folders(source: SkillSource) -> _SkillFolders:

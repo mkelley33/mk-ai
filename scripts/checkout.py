@@ -1,8 +1,8 @@
 """The layout of a checkout of this repository, and which checkout is primary.
 
 The scripts that link files out of a checkout or into it share these names, so
-that where the skills live, what makes a folder a skill, and which checkout is
-the primary one are each said in one place.
+that where the skills live, what makes a folder a skill or a disabled skill,
+and which checkout is the primary one are each said in one place.
 """
 
 from pathlib import Path
@@ -12,6 +12,8 @@ DEFAULT_CHECKOUT = Path(__file__).resolve().parents[1]
 SHARED_HOME = ".agents"
 SKILLS_FOLDER = "skills"
 SKILL_FILE = "SKILL.md"
+# Disabling a skill renames its skill file to this, so agents stop finding it.
+DISABLED_SKILL_FILE = "SKILL_DISABLED.md"
 
 GIT_ENTRY = ".git"
 GIT_DIR_PREFIX = "gitdir:"
@@ -61,15 +63,21 @@ def worktree_refusal(checkout: Path) -> tuple[str, ...]:
     )
 
 
+def holds_skill(folder: Path) -> bool:
+    """Tell whether ``folder`` is a skill: a folder that holds a skill file."""
+    return (folder / SKILL_FILE).is_file()
+
+
+def holds_disabled_skill(folder: Path) -> bool:
+    """Tell whether ``folder`` is a skill that has been disabled."""
+    return (folder / DISABLED_SKILL_FILE).is_file()
+
+
 def skill_names(checkout: Path) -> tuple[str, ...]:
-    """List the skills in ``checkout``: folders that hold a skill file."""
+    """List the skills in ``checkout``, leaving out the disabled ones."""
     skills = checkout / SHARED_HOME / SKILLS_FOLDER
     if not skills.is_dir():
         return ()
     return tuple(
-        sorted(
-            folder.name
-            for folder in skills.iterdir()
-            if (folder / SKILL_FILE).is_file()
-        )
+        sorted(folder.name for folder in skills.iterdir() if holds_skill(folder))
     )
