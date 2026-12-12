@@ -708,14 +708,25 @@ class SubprocessGit:
             checkout: The folder to ask about.
 
         Returns:
-            The URL of its ``origin`` remote, or ``None`` when the folder is
-            not the root of a checkout or has no such remote.
+            The URL of its ``origin`` remote as the checkout stores it, which
+            is the URL it was cloned from, or ``None`` when the folder is not
+            the root of a checkout or has no such remote.
         """
         # Without this, git would answer for whatever checkout encloses the folder.
         if not (checkout / GIT_ENTRY).exists():
             return None
+        # `git remote get-url` would answer with the URL as a `url.*.insteadOf`
+        # rule rewrites it, which is not the URL a manifest names.
         completed = subprocess.run(
-            ["git", "-C", str(checkout), "remote", "get-url", "origin"],
+            [
+                "git",
+                "-C",
+                str(checkout),
+                "config",
+                "--local",
+                "--get",
+                "remote.origin.url",
+            ],
             capture_output=True,
             text=True,
             check=False,

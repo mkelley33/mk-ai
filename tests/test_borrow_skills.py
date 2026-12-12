@@ -1097,6 +1097,16 @@ class TestSubprocessGit:
 
         assert git.origin_of(checkout) == repository
 
+    def test_origin_is_the_url_it_was_cloned_from_despite_a_rewrite_rule(
+        self, repository: str, tmp_path: Path
+    ) -> None:
+        checkout = tmp_path / "checkout"
+        git = SubprocessGit()
+        git.clone(repository, "main", checkout)
+        run_git(checkout, "config", "url.https://mirror.example/.insteadOf", "file://")
+
+        assert git.origin_of(checkout) == repository
+
     def test_folder_inside_a_checkout_has_no_origin_of_its_own(
         self, repository: str, tmp_path: Path
     ) -> None:
