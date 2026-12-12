@@ -1336,6 +1336,20 @@ class TestRunningFromTheManifest:
         assert git.clones == []
         assert any(str(manifest) in line for line in self.lines)
 
+    def test_manifest_that_is_not_text_is_reported_and_borrows_nothing(
+        self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
+    ) -> None:
+        manifest = tmp_path / "third-party-skills.json"
+        manifest.write_bytes(b"[\xff\xfe]")
+
+        exit_code = self.borrow_from(checkout, home, manifest, git)
+
+        assert exit_code == 1
+        assert git.clones == []
+        assert any(
+            str(manifest) in line and "not UTF-8 text" in line for line in self.lines
+        )
+
 
 class TestSubprocessGit:
     """The real git adapter, against a repository on the local disk."""

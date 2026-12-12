@@ -175,6 +175,9 @@ def create_links(plan: LinkPlan) -> None:
     Raises:
         ValueError: If the plan has a conflict, in which case nothing is
             created: links are made all together or not at all.
+        OSError: If a link cannot be created after all, for example because
+            its folder may not be written to. The links created before it
+            stay, and carrying out a new plan creates the rest.
     """
     if plan.conflicts:
         raise ValueError("a plan with a conflict creates no links")

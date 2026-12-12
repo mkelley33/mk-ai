@@ -739,6 +739,11 @@ def borrow_skills(
         Exit code 0 when every skill is linked and ignored, or 1 when a
         conflict, a missing skill, a failed clone, or an ignore file that
         cannot be used stopped the run.
+
+    Raises:
+        OSError: If a checkout cannot be searched or a link cannot be created.
+            The ignore file may then hold patterns for links that do not
+            exist yet, which is harmless; running it again finishes the job.
     """
     started = clock()
     inspections = tuple(_inspect_checkout(source, git) for source in sources)
@@ -832,12 +837,21 @@ def run(
         The exit code. Running from a linked worktree is refused, because the
         links would be created where no agent home looks and would vanish with
         the worktree. A manifest that cannot be read or used is refused too.
+
+    Raises:
+        OSError: If a checkout cannot be searched or a link cannot be created,
+            as ``borrow_skills`` describes.
     """
     refusal = worktree_refusal(checkout)
     if refusal:
         return _refuse(report, refusal)
     try:
         text = manifest.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return _refuse(
+            report,
+            (f"Cannot read the skill sources in {manifest}: it is not UTF-8 text",),
+        )
     except OSError as error:
         return _refuse(
             report, (f"Cannot read the skill sources in {manifest}: {error}",)
