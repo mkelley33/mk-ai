@@ -10,7 +10,15 @@ metadata:
 
 # Architecture Documentation Generator
 
-Generate architectural diagrams and accompanying markdown documentation for the system as well as `rawPrompt`, output as PDFs.
+Generate architectural diagrams and accompanying markdown documentation for the system, output as PDFs. If `rawPrompt` is supplied, cover what it asks for as well.
+
+## Argument
+
+| # | Name | Required | Example |
+|---|------|----------|---------|
+| 1 | `rawPrompt` | no | `focus on the checkout flow` |
+
+`rawPrompt` is optional. If supplied, treat it as additional instructions on what to diagram or emphasize, on top of the diagrams listed below. If omitted, document the system as a whole. Do not prompt for it.
 
 ## Output
 
