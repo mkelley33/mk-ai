@@ -35,7 +35,7 @@ from checkout import (
     SKILLS_FOLDER,
     worktree_refusal,
 )
-from links import Link, LinkState, inspect_link
+from links import Link, create_links, plan_links
 
 DEFAULT_MANIFEST = DEFAULT_CHECKOUT / "scripts" / "third-party-skills.json"
 MANIFEST_FIELDS = frozenset(
@@ -322,25 +322,10 @@ def skill_folders(source: SkillSource) -> SkillFolders:
     )
 
 
-def desired_links(checkout: Path, folders: Sequence[Path]) -> tuple[Link, ...]:
+def _skill_links(checkout: Path, folders: Sequence[Path]) -> tuple[Link, ...]:
     """List the link each skill folder gets in the skills folder of ``checkout``."""
     skills = checkout / SHARED_HOME / SKILLS_FOLDER
-    return tuple(
-        dict.fromkeys(Link(skills / folder.name, folder) for folder in folders)
-    )
-
-
-def _name_clashes(links: Sequence[Link]) -> tuple[str, ...]:
-    """Describe every skill name that two different skill folders would take."""
-    targets: dict[Path, list[Path]] = {}
-    for link in links:
-        targets.setdefault(link.destination, []).append(link.target)
-    return tuple(
-        f"{destination} cannot link to both "
-        + " and ".join(str(target) for target in clashing)
-        for destination, clashing in targets.items()
-        if len(clashing) > 1
-    )
+    return tuple(Link(skills / folder.name, folder) for folder in folders)
 
 
 def _missing_patterns(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
@@ -391,9 +376,8 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
-def _refuse(report: Report, heading: str, lines: Sequence[str]) -> int:
+def _refuse(report: Report, lines: Sequence[str]) -> int:
     """Report why a run changes nothing more, and give the refusal exit code."""
-    report(heading)
     for line in dict.fromkeys(lines):
         report(line)
     return EXIT_REFUSED
@@ -432,19 +416,6 @@ def _clone_missing(
             return False
         report(f"{step}: cloned in {_elapsed(clock() - started)}")
     return True
-
-
-def _link_skills(links: Sequence[Link], *, dry_run: bool, report: Report) -> None:
-    """Create each link that is not in place, reporting the paths of every one."""
-    verb = "would link" if dry_run else "linked"
-    for link in links:
-        if inspect_link(link).state is LinkState.LINKED:
-            report(f"already linked: {link.destination} -> {link.target}")
-            continue
-        if not dry_run:
-            link.destination.parent.mkdir(parents=True, exist_ok=True)
-            link.destination.symlink_to(link.target)
-        report(f"{verb}: {link.destination} -> {link.target}")
 
 
 def _ignore_skills(
@@ -499,17 +470,21 @@ def borrow_skills(
     if blocked:
         return _refuse(
             report,
-            "Nothing was cloned or linked. Move these out of the way and run it again:",
-            blocked,
+            (
+                "Nothing was cloned or linked. Move these out of the way and run "
+                "it again:",
+                *blocked,
+            ),
         )
     if not _clone_missing(
         inspections, git, dry_run=dry_run, clock=clock, report=report
     ):
         return _refuse(
             report,
-            "Nothing was linked. Checkouts already cloned are kept, so fix the "
-            "problem and run it again.",
-            (),
+            (
+                "Nothing was linked. Checkouts already cloned are kept, so fix "
+                "the problem and run it again.",
+            ),
         )
 
     # A dry run clones nothing, so a missing checkout's skills are still unknown.
@@ -524,39 +499,37 @@ def borrow_skills(
     if problems:
         return _refuse(
             report,
-            "Nothing was linked. These skills are not in their checkouts:",
-            problems,
+            (
+                "Nothing was linked. These skills are not in their checkouts:",
+                *problems,
+            ),
         )
-    links = desired_links(
-        checkout, tuple(folder for folders in found for folder in folders.folders)
-    )
-    conflicts = _name_clashes(links) + tuple(
-        inspection.blocker
-        for inspection in map(inspect_link, links)
-        if inspection.state is LinkState.BLOCKED
-    )
-    if conflicts:
-        return _refuse(
-            report,
-            "Nothing was linked. Move these out of the way and run it again:",
-            tuple(f"conflict: {conflict}" for conflict in conflicts),
+    plan = plan_links(
+        _skill_links(
+            checkout, tuple(folder for folders in found for folder in folders.folders)
         )
+    )
+    if plan.conflicts:
+        return _refuse(report, plan.refusal)
 
-    _link_skills(links, dry_run=dry_run, report=report)
+    if not dry_run:
+        create_links(plan)
+    for line in plan.lines(dry_run=dry_run):
+        report(line)
     for source, folders in zip(cloned, found, strict=True):
         for folder in folders.left_out:
             report(f"left out: {folder} (an exception of {source.name})")
     for source in uncloned:
         for skills_entry in source.skills:
             report(f"would link: {skills_entry!r} from {source.checkout} once cloned")
-    _ignore_skills(checkout, links, dry_run=dry_run, report=report)
+    _ignore_skills(checkout, plan.links, dry_run=dry_run, report=report)
 
     took = _elapsed(clock() - started)
     if dry_run:
         report(f"Dry run finished in {took}: nothing was changed.")
         return EXIT_OK
     report(
-        f"Borrowed {_count(len(links), 'skill')} from "
+        f"Borrowed {_count(len(plan.links), 'skill')} from "
         f"{_count(len(sources), 'skill source')} in {took}."
     )
     report(f"Run `{LINK_AGENT_FILES_COMMAND}` to link them into your agent homes.")
@@ -591,18 +564,18 @@ def run(
     """
     refusal = worktree_refusal(checkout)
     if refusal:
-        return _refuse(report, refusal[0], refusal[1:])
+        return _refuse(report, refusal)
     try:
         text = manifest.read_text(encoding="utf-8")
     except OSError as error:
         return _refuse(
-            report, f"Cannot read the skill sources in {manifest}: {error}", ()
+            report, (f"Cannot read the skill sources in {manifest}: {error}",)
         )
     try:
         sources = parse_manifest(text, home)
     except ManifestError as error:
         return _refuse(
-            report, f"Cannot use the skill sources in {manifest}: {error}", ()
+            report, (f"Cannot use the skill sources in {manifest}: {error}",)
         )
     return borrow_skills(
         checkout, sources, git, dry_run=dry_run, clock=clock, report=report
