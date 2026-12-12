@@ -782,6 +782,40 @@ class TestDryRun:
         assert f"would link: {link} -> {archify.checkout / 'archify'}" in borrow.lines
         assert not link.is_symlink()
 
+    def test_ignore_file_is_left_as_it_was_when_there_are_links_to_ignore(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        borrow.ignore_file().write_text(".venv/\n")
+
+        borrow(archify, dry_run=True)
+
+        assert borrow.ignore_file().read_text() == ".venv/\n"
+
+    def test_ignore_file_is_not_created_when_there_are_links_to_ignore(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+
+        borrow(archify, dry_run=True)
+
+        assert not borrow.ignore_file().exists()
+
+    def test_reports_each_path_it_would_ignore(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+
+        borrow(archify, dry_run=True)
+
+        assert (
+            f"would ignore: .agents/skills/archify in {borrow.ignore_file()}"
+            in borrow.lines
+        )
+
     def test_conflicts_are_still_refused(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
