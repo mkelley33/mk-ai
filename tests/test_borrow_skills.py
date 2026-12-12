@@ -1015,6 +1015,76 @@ class TestRefusing:
             for line in borrow.lines
         )
 
+    def test_conflict_with_a_cloned_source_is_found_before_another_is_cloned(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        add_skill(archify.checkout / "archify")
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+        add_skill(borrow.skill("archify"))
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+        assert not pocock.checkout.exists()
+
+    def test_conflict_with_a_named_skill_is_found_before_its_source_is_cloned(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        add_skill(borrow.skill("archify"))
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+        assert f"conflict: {borrow.skill('archify')} is a directory" in borrow.lines
+
+    def test_two_sources_naming_one_skill_are_refused_before_either_is_cloned(
+        self, borrow: Borrowing, archify: SkillSource, home: Path
+    ) -> None:
+        twin = source(home, "twin", ARCHIFY_URL, "archify")
+
+        exit_code = borrow(archify, twin)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+
+    def test_missing_skill_of_a_cloned_source_is_found_before_another_is_cloned(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        archify.checkout.mkdir(parents=True)
+        borrow.git.origins[archify.checkout] = ARCHIFY_URL
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+        assert any(line.startswith("missing:") for line in borrow.lines)
+
+    def test_named_skill_left_out_is_no_conflict_before_its_source_is_cloned(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        left_out = source(
+            home, "archify", ARCHIFY_URL, "archify", excluded=("archify",)
+        )
+        add_skill(borrow.skill("archify"))
+
+        exit_code = borrow(left_out)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == []
+
+    def test_pattern_of_a_source_not_cloned_yet_is_checked_once_it_is_cloned(
+        self, borrow: Borrowing, pocock: SkillSource
+    ) -> None:
+        add_skill(borrow.skill("tdd"))
+
+        exit_code = borrow(pocock)
+
+        assert exit_code == 1
+        assert len(borrow.git.clones) == 1
+        assert borrow.borrowed() == []
+
     def test_missing_skill_does_not_hide_a_conflict(
         self, borrow: Borrowing, home: Path
     ) -> None:

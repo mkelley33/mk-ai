@@ -140,10 +140,14 @@ alone and reported as such.
   than a clone of its repository stops the run before anything is cloned. A
   path in `.agents/skills/` that already holds a file, a folder, or a link
   pointing somewhere else stops it before any link is created, as do two skill
-  sources offering a skill of the same name. It lists every conflict and exits
-  with status 1. A skill of this repository is never replaced. To settle a
-  clash between two skill sources, name the skill under `except` in the one
-  that should not provide it; the run reports it as left out.
+  sources offering a skill of the same name, and a `skills` entry that matches
+  no skill folder. Whatever of this can be seen before cloning stops the run
+  before anything is cloned. What a skill source holds cannot be seen until
+  it is cloned, so a problem only its clone reveals stops the run after that
+  clone. It lists everything in the way that it can see and exits with status
+  1. A skill of this repository is never replaced. To settle a clash between
+  two skill sources, name the skill under `except` in the one that should not
+  provide it; the run reports it as left out.
 - **If `.gitignore` cannot be used**, nothing is linked and it exits with
   status 1. That is a `.gitignore` it cannot read or write, or one with a
   later `!` line that stops ignoring a skill it would link.

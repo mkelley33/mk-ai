@@ -526,6 +526,9 @@ class _Borrowing:
         unread: The skill sources with no checkout to read, as in a dry run
             before their first clone.
         link_plan: The links to create, and whatever stands in their way.
+        foreseen: Those links together with the ones ``unread`` will need for
+            the skills they name outright. Only its conflicts are used, so
+            that a conflict is seen before a clone wherever it can be.
         ignore_file: The file that keeps the links out of git.
         to_ignore: The patterns that file lacks.
     """
@@ -533,6 +536,7 @@ class _Borrowing:
     found: tuple[_SkillFolders, ...]
     unread: tuple[SkillSource, ...]
     link_plan: LinkPlan
+    foreseen: LinkPlan
     ignore_file: IgnoreFile
     to_ignore: tuple[str, ...]
 
@@ -554,7 +558,7 @@ class _Borrowing:
             if missing
             else ()
         )
-        return (*heading, *missing, *self.link_plan.refusal)
+        return (*heading, *missing, *self.foreseen.refusal)
 
     def lines(self, *, dry_run: bool) -> tuple[str, ...]:
         """Report every link, skill left out, and ignore pattern, in that order.
@@ -583,6 +587,19 @@ class _Borrowing:
         )
 
 
+def _named_folders(source: SkillSource) -> tuple[Path, ...]:
+    """List the skill folders a skill source names outright, cloned or not.
+
+    Where they would be linked is known before the clone. What an entry for
+    every folder inside a folder stands for is not.
+    """
+    return tuple(
+        source.checkout / entry.folder
+        for entry in source.skills
+        if not entry.every_folder_inside and entry.folder.name not in source.excluded
+    )
+
+
 def _plan_borrowing(
     checkout: Path, cloned: Sequence[SkillSource], unread: Sequence[SkillSource]
 ) -> _Borrowing:
@@ -596,16 +613,15 @@ def _plan_borrowing(
             one of the links.
     """
     found = tuple(_skill_folders(source) for source in cloned)
-    link_plan = plan_links(
-        _skill_links(
-            checkout, [folder for folders in found for folder in folders.folders]
-        )
-    )
+    wanted = [folder for folders in found for folder in folders.folders]
+    named = [folder for source in unread for folder in _named_folders(source)]
+    link_plan = plan_links(_skill_links(checkout, wanted))
+    foreseen = plan_links(_skill_links(checkout, [*wanted, *named]))
     ignore_file = IgnoreFile(checkout / IGNORE_FILE)
     to_ignore = ignore_file.missing(
         [link.destination.relative_to(checkout).as_posix() for link in link_plan.links]
     )
-    return _Borrowing(found, tuple(unread), link_plan, ignore_file, to_ignore)
+    return _Borrowing(found, tuple(unread), link_plan, foreseen, ignore_file, to_ignore)
 
 
 def _carry_out(borrowing: _Borrowing) -> None:
@@ -691,11 +707,14 @@ def borrow_skills(
 ) -> int:
     """Clone each missing skill source, then link every skill into ``checkout``.
 
-    Checkout conflicts are found before anything is cloned. Once the checkouts
-    exist, everything else the run would do is decided before any of it is
-    done, and a run refused at that point links and ignores nothing. A dry run
-    reports the decision and stops. A real run writes the ignore file before
-    it creates a link, so no link is ever left for git to pick up.
+    Everything the run would do is decided before any of it is done, twice:
+    once before anything is cloned, with the checkouts that exist, and again
+    after cloning if that added a checkout. A conflict or a missing skill that
+    can be seen before cloning therefore stops the run with nothing cloned;
+    one that only a new checkout reveals stops it with nothing linked or
+    ignored. A dry run reports the decision and stops. A real run writes the
+    ignore file before it creates a link, so no link is ever left for git to
+    pick up.
 
     Args:
         checkout: The root folder of the primary checkout.
@@ -726,23 +745,35 @@ def borrow_skills(
                 *blocked,
             ),
         )
-    cloned = _clone_missing(
-        inspections, git, dry_run=dry_run, clock=clock, report=report
-    )
-    if cloned is None:
-        return _refuse(
-            report,
-            (
-                "Nothing was linked. Checkouts already cloned are kept, so fix "
-                "the problem and run it again.",
-            ),
-        )
 
-    unread = tuple(source for source in sources if source not in cloned)
+    def plan(readable: Sequence[SkillSource]) -> _Borrowing:
+        unread = tuple(source for source in sources if source not in readable)
+        return _plan_borrowing(checkout, readable, unread)
+
+    already_cloned = tuple(
+        inspection.source
+        for inspection in inspections
+        if inspection.state is _CheckoutState.CLONED
+    )
     try:
-        borrowing = _plan_borrowing(checkout, cloned, unread)
+        borrowing = plan(already_cloned)
         if borrowing.refusal:
             return _refuse(report, borrowing.refusal)
+        cloned = _clone_missing(
+            inspections, git, dry_run=dry_run, clock=clock, report=report
+        )
+        if cloned is None:
+            return _refuse(
+                report,
+                (
+                    "Nothing was linked. Checkouts already cloned are kept, so "
+                    "fix the problem and run it again.",
+                ),
+            )
+        if cloned != already_cloned:
+            borrowing = plan(cloned)
+            if borrowing.refusal:
+                return _refuse(report, borrowing.refusal)
         if not dry_run:
             _carry_out(borrowing)
     except IgnoreFileError as error:
