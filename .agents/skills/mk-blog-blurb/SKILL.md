@@ -1,8 +1,11 @@
 ---
 name: mk-blog-blurb
-description: Generate a good, short blurb to post on social media, including linkedin, facebook, twitter, and bluesky
-about the blog post url I pass in as an argument. The blurb should be concise, engaging, and suitable for social media platforms.
-It should include a link to the blog post and tags relevant to the content.
+description: >-
+  Generate a good, short blurb to post on social media, including linkedin,
+  facebook, twitter, and bluesky about the blog post url I pass in as an
+  argument. The blurb should be concise, engaging, and suitable for social
+  media platforms. It should include a link to the blog post and tags relevant
+  to the content.
 disable-model-invocation: true
 ---
 

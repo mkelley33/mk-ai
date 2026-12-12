@@ -1,9 +1,11 @@
 ---
 name: mk-temp
-description: Generates a project from a template from the supplied arguments.
-The first argument should be the project name.
-The second argument should be the org name, it should default to the current directory name if not provided.
-The third argument should be the template name, it should default to `next-kitchen-sink` if not provided.
+description: >-
+  Generates a project from a template from the supplied arguments. The first
+  argument should be the project name. The second argument should be the org
+  name, it should default to the current directory name if not provided. The
+  third argument should be the template name, it should default to
+  `next-kitchen-sink` if not provided.
 metadata:
   invocation: explicit-only
   slash-command: /mk-temp
