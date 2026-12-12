@@ -1,0 +1,57 @@
+# ==========================
+# macOS System Files
+# ==========================
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+__MACOSX/
+
+.env
+.env.*
+
+.claude/
+*.local.json
+settings.local.json
+mcp.local.json
+*.claude-output.md
+
+# Cursor & Windsurf
+.cursor/
+.cursor-chat-history/
+.windsurf/
+
+# Codex, Aider & Other Agents
+.codex/
+.aider*
+.continue/
+.zed/ai/
+.hermes/
+.openclaw/
+prompts/scratch/
+
+# ==========================
+# Dependencies & Build Output
+# ==========================
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+
+# ==========================
+# Logs, Databases & Editors
+# ==========================
+*.log
+logs/
+*.sqlite
+*.db
+.vscode/
+.idea/
+*.swp
+
