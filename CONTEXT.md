@@ -1,0 +1,35 @@
+# mk-ai
+
+A personal collection of instructions and skills for AI coding agents, kept in
+one repository so that every agent tool on a machine can share them.
+
+## Language
+
+**Project agents file**:
+The instructions for agents working inside this repository.
+_Avoid_: "AGENTS.md" on its own
+
+**User agents file**:
+The cross-project instructions a person wants every agent to follow in every
+project.
+_Avoid_: Global agents file, user AGENTS.md
+
+**Companion file**:
+A file the user agents file tells an agent to read only when a condition is
+met.
+_Avoid_: Sibling, partner file
+
+**Agent home**:
+A directory in a person's home folder where an agent tool looks for
+instructions and skills.
+_Avoid_: Dotfolder, config dir
+
+**Linking**:
+Making this repository's user agents file, companion files, and skills appear
+in a person's agent homes without copying them.
+_Avoid_: Installing, syncing, setup
+
+**Unlinking**:
+Removing from a person's agent homes what linking put there, together with
+stale skill entries of the same form whose skill no longer exists.
+_Avoid_: Uninstalling, cleanup
