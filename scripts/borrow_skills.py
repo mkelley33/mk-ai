@@ -41,7 +41,7 @@ from link_agent_files import (
 
 DEFAULT_MANIFEST = DEFAULT_CHECKOUT / "scripts" / "third-party-skills.json"
 MANIFEST_FIELDS = frozenset(
-    {"name", "description", "repository", "branch", "checkout", "skills"}
+    {"name", "description", "repository", "branch", "checkout", "skills", "except"}
 )
 HOME_PREFIX = "~/"
 ANY_FOLDER = "*"
@@ -87,13 +87,23 @@ class Git(Protocol):
 
 @dataclass(frozen=True)
 class SkillSource:
-    """A third-party repository, and which of its folders are skills to borrow."""
+    """A third-party repository, and which of its folders are skills to borrow.
+
+    Attributes:
+        name: The label the skill source is reported under.
+        repository: The URL its checkout is cloned from.
+        branch: The branch to check out.
+        checkout: The folder its clone lives in.
+        skills: Paths inside the checkout: a skill folder, or ``folder/*``.
+        excluded: Names of skill folders to leave out of what ``skills`` matches.
+    """
 
     name: str
     repository: str
     branch: str
     checkout: Path
     skills: tuple[str, ...]
+    excluded: tuple[str, ...] = ()
 
 
 class CheckoutState(Enum):
@@ -115,9 +125,16 @@ class CheckoutInspection:
 
 @dataclass(frozen=True)
 class SkillFolders:
-    """The skill folders a skill source offers, and the entries that found none."""
+    """What a skill source's entries found in its checkout.
+
+    Attributes:
+        folders: The skill folders to borrow.
+        left_out: The skill folders found but excluded by the skill source.
+        problems: One line for each skills entry that found no skill folder.
+    """
 
     folders: tuple[Path, ...]
+    left_out: tuple[Path, ...]
     problems: tuple[str, ...]
 
 
@@ -160,6 +177,20 @@ def _skills_entry(written: object, where: str) -> str:
     return written
 
 
+def _excluded_names(written: object, where: str) -> tuple[str, ...]:
+    """Check a manifest entry's exceptions: a list of skill folder names."""
+    if not isinstance(written, list) or not all(
+        isinstance(name, str)
+        and PurePosixPath(name).parts == (name,)
+        and ANY_FOLDER not in name
+        for name in written
+    ):
+        raise ManifestError(
+            f"{where}: 'except' must be a list of skill folder names, not {written!r}"
+        )
+    return tuple(written)
+
+
 def _skill_source(entry: object, position: int, home: Path) -> SkillSource:
     """Check one manifest entry and turn it into a skill source."""
     where = f"entry {position}"
@@ -182,6 +213,7 @@ def _skill_source(entry: object, position: int, home: Path) -> SkillSource:
         branch=_required_text(entry, "branch", where),
         checkout=_checkout_path(_required_text(entry, "checkout", where), home, where),
         skills=tuple(_skills_entry(written, where) for written in skills),
+        excluded=_excluded_names(entry.get("except", []), where),
     )
 
 
@@ -269,20 +301,25 @@ def skill_folders(source: SkillSource) -> SkillFolders:
         source: A skill source whose checkout exists.
 
     Returns:
-        Every folder its skills entries name that holds a skill file, and one
+        Every folder its skills entries name that holds a skill file, split
+        into those to borrow and those the skill source leaves out, and one
         problem line for each entry that names no such folder.
     """
-    folders: list[Path] = []
+    matched: list[Path] = []
     problems: list[str] = []
     for skills_entry in source.skills:
         matches = _matching_folders(source, skills_entry)
-        folders.extend(matches)
+        matched.extend(matches)
         if not matches:
             problems.append(
                 f"missing: {source.name} has no skill folder matching "
                 f"{skills_entry!r} in {source.checkout}"
             )
-    return SkillFolders(tuple(folders), tuple(problems))
+    return SkillFolders(
+        folders=tuple(f for f in matched if f.name not in source.excluded),
+        left_out=tuple(f for f in matched if f.name in source.excluded),
+        problems=tuple(problems),
+    )
 
 
 def desired_links(checkout: Path, folders: Sequence[Path]) -> tuple[Link, ...]:
@@ -481,7 +518,8 @@ def borrow_skills(
         for inspection in inspections
         if dry_run and inspection.state is CheckoutState.MISSING
     )
-    found = tuple(skill_folders(source) for source in sources if source not in uncloned)
+    cloned = tuple(source for source in sources if source not in uncloned)
+    found = tuple(skill_folders(source) for source in cloned)
     problems = tuple(problem for folders in found for problem in folders.problems)
     if problems:
         return _refuse(
@@ -505,6 +543,9 @@ def borrow_skills(
         )
 
     _link_skills(links, dry_run=dry_run, report=report)
+    for source, folders in zip(cloned, found, strict=True):
+        for folder in folders.left_out:
+            report(f"left out: {folder} (an exception of {source.name})")
     for source in uncloned:
         for skills_entry in source.skills:
             report(f"would link: {skills_entry!r} from {source.checkout} once cloned")

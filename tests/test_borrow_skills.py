@@ -38,7 +38,7 @@ class FakeGit:
 
     def __init__(self, clock: FakeClock, repositories: dict[str, tuple[str, ...]]):
         self._clock = clock
-        self._repositories = repositories
+        self.repositories = repositories
         self.origins: dict[Path, str] = {}
         self.clones: list[tuple[str, str, Path]] = []
 
@@ -47,9 +47,9 @@ class FakeGit:
 
     def clone(self, repository: str, branch: str, checkout: Path) -> None:
         self._clock.now += CLONE_SECONDS
-        if repository not in self._repositories:
+        if repository not in self.repositories:
             raise CloneError(f"repository {repository} not found")
-        for skill in self._repositories[repository]:
+        for skill in self.repositories[repository]:
             add_skill(checkout / skill)
         self.origins[checkout] = repository
         self.clones.append((repository, branch, checkout))
@@ -62,7 +62,12 @@ def add_skill(folder: Path, skill_file: str = "SKILL.md") -> None:
 
 
 def source(
-    home: Path, name: str, repository: str, *skills: str, branch: str = "main"
+    home: Path,
+    name: str,
+    repository: str,
+    *skills: str,
+    branch: str = "main",
+    excluded: tuple[str, ...] = (),
 ) -> SkillSource:
     """Build a skill source whose checkout sits under ``home``."""
     return SkillSource(
@@ -71,6 +76,7 @@ def source(
         branch=branch,
         checkout=home / "foss" / name,
         skills=skills,
+        excluded=excluded,
     )
 
 
@@ -194,6 +200,18 @@ class TestParsingTheManifest:
 
         assert sources[0].checkout == elsewhere
 
+    def test_except_names_the_skill_folders_to_leave_out(self, home: Path) -> None:
+        entry = self.entry(**{"except": ["tdd", "why"]})
+
+        sources = parse_manifest(json.dumps([entry]), home)
+
+        assert sources[0].excluded == ("tdd", "why")
+
+    def test_entry_without_except_leaves_nothing_out(self, home: Path) -> None:
+        sources = parse_manifest(json.dumps([self.entry()]), home)
+
+        assert sources[0].excluded == ()
+
     def test_description_is_optional(self, home: Path) -> None:
         entry = self.entry()
         del entry["description"]
@@ -233,6 +251,11 @@ class TestParsingTheManifest:
             ({"skills": ["../other"]}, "is not a path inside the checkout"),
             ({"skills": ["skills/*/tdd"]}, "may only end in '/\\*'"),
             ({"skills": ["skills/eng*"]}, "may only end in '/\\*'"),
+            ({"except": "tdd"}, "'except' must be a list of skill folder names"),
+            ({"except": [7]}, "'except' must be a list of skill folder names"),
+            ({"except": [""]}, "'except' must be a list of skill folder names"),
+            ({"except": ["a/tdd"]}, "'except' must be a list of skill folder names"),
+            ({"except": ["*"]}, "'except' must be a list of skill folder names"),
         ],
     )
     def test_invalid_entry_is_rejected(
@@ -365,6 +388,88 @@ class TestBorrowing:
         assert exit_code == 0
         assert borrow.borrowed() == []
         assert not borrow.ignore_file().exists()
+
+
+class TestLeavingSkillsOut:
+    """Skills a skill source offers but its entry says to leave out."""
+
+    def test_skill_left_out_is_not_linked(self, borrow: Borrowing, home: Path) -> None:
+        pocock = source(
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("tdd",)
+        )
+
+        exit_code = borrow(pocock)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["triage"]
+
+    def test_leaving_one_out_lets_two_sources_hold_a_skill_of_the_same_name(
+        self, borrow: Borrowing, pocock: SkillSource, home: Path
+    ) -> None:
+        url = "git@example.com:someone/pstack.git"
+        borrow.git.repositories[url] = ("pstack/skills/tdd", "pstack/skills/why")
+        pstack = source(home, "pstack", url, "pstack/skills/*", excluded=("tdd",))
+
+        exit_code = borrow(pocock, pstack)
+
+        engineering = pocock.checkout / "skills" / "engineering"
+        assert exit_code == 0
+        assert borrow.borrowed() == ["tdd", "triage", "why"]
+        assert borrow.skill("tdd").readlink() == engineering / "tdd"
+
+    def test_reports_the_full_path_of_each_skill_left_out(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        pocock = source(
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("tdd",)
+        )
+
+        borrow(pocock)
+
+        left_out = pocock.checkout / "skills" / "engineering" / "tdd"
+        assert f"left out: {left_out} (an exception of matt-pocock)" in borrow.lines
+
+    def test_skill_left_out_is_not_added_to_the_ignore_file(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        pocock = source(
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("tdd",)
+        )
+
+        borrow(pocock)
+
+        ignored = borrow.ignore_file().read_text().splitlines()
+        assert ".agents/skills/triage" in ignored
+        assert ".agents/skills/tdd" not in ignored
+
+    def test_exception_that_names_no_skill_changes_nothing(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        pocock = source(
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("gone",)
+        )
+
+        exit_code = borrow(pocock)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["tdd", "triage"]
+        assert not any(line.startswith("left out:") for line in borrow.lines)
+
+    def test_leaving_out_every_match_is_not_reported_as_missing(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        pocock = source(
+            home,
+            "matt-pocock",
+            POCOCK_URL,
+            "skills/engineering/*",
+            excluded=("tdd", "triage"),
+        )
+
+        exit_code = borrow(pocock)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == []
 
 
 class TestReporting:

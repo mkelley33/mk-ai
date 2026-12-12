@@ -99,14 +99,15 @@ skill source, listed in
 ]
 ```
 
-| Field         | What it holds                                                                                               |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `name`        | A label for the skill source, shown in the output. No two may share one.                                    |
-| `description` | An optional note for whoever reads the file.                                                                |
-| `repository`  | The URL to clone.                                                                                           |
-| `branch`      | The branch to check out.                                                                                    |
-| `checkout`    | The folder the clone lives in: an absolute path, or one starting with `~/` for your home folder.            |
-| `skills`      | Paths inside the checkout: a skill folder, or `<folder>/*` for every skill folder directly inside a folder. |
+| Field         | What it holds                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | A label for the skill source, shown in the output. No two may share one.                                                        |
+| `description` | An optional note for whoever reads the file.                                                                                    |
+| `repository`  | The URL to clone.                                                                                                               |
+| `branch`      | The branch to check out.                                                                                                        |
+| `checkout`    | The folder the clone lives in: an absolute path, or one starting with `~/` for your home folder.                                |
+| `skills`      | Paths inside the checkout: a skill folder, or `<folder>/*` for every skill folder directly inside a folder.                     |
+| `except`      | Optional names of skill folders to leave out of what `skills` finds, for example a skill another skill source already provides. |
 
 A skill folder is one holding a `SKILL.md`, or a `SKILL_DISABLED.md` so that a
 skill you disabled stays borrowed and `/mk-enable-skills` can bring it back.
@@ -139,7 +140,9 @@ alone and reported as such.
   path in `.agents/skills/` that already holds a file, a folder, or a link
   pointing somewhere else stops it before any link is created, as do two skill
   sources offering a skill of the same name. It lists every conflict and exits
-  with status 1. A skill of this repository is never replaced.
+  with status 1. A skill of this repository is never replaced. To settle a
+  clash between two skill sources, name the skill under `except` in the one
+  that should not provide it; the run reports it as left out.
 - **If a clone fails**, nothing is linked and it exits with status 1.
   Checkouts cloned before the failure are kept, so the next run carries on
   from there.
