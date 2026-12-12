@@ -10,8 +10,8 @@ Run it from the primary checkout, never from a linked worktree:
     uv run python scripts/borrow_skills.py [--dry-run] [--home PATH]
 
 Borrowing only ever clones and creates links: if anything already occupies a
-checkout's folder or a link's path it reports every conflict, creates no link,
-and exits with status 1.
+checkout's folder or a link's path it reports every conflict on the error
+stream, creates no link, and exits with status 1.
 """
 
 import argparse
@@ -34,7 +34,15 @@ from checkout import (
     worktree_refusal,
 )
 from links import Link, LinkPlan, create_links, plan_links
-from result import CONFLICT_LABEL, EXIT_OK, EXIT_REFUSED, MISSING_LABEL, refusal
+from result import (
+    CONFLICT_LABEL,
+    EXIT_OK,
+    EXIT_REFUSED,
+    MISSING_LABEL,
+    Result,
+    print_result,
+    refusal,
+)
 
 # Where a checkout keeps its list of skill sources.
 MANIFEST = Path("scripts") / "third-party-skills.json"
@@ -658,11 +666,9 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
-def _refuse(report: Report, lines: Sequence[str]) -> int:
-    """Report why a run changes nothing more, and give the refusal exit code."""
-    for line in dict.fromkeys(lines):
-        report(line)
-    return EXIT_REFUSED
+def _refused(*lines: str) -> Result:
+    """End a run that changes nothing more, with the lines that say why."""
+    return Result(EXIT_REFUSED, lines)
 
 
 def _clone_missing(
@@ -672,13 +678,16 @@ def _clone_missing(
     dry_run: bool,
     clock: Clock,
     report: Report,
-) -> tuple[SkillSource, ...] | None:
+) -> tuple[SkillSource, ...]:
     """Clone every missing checkout, reporting one numbered step per source.
 
     Returns:
         The skill sources whose checkouts exist afterwards, which in a dry run
-        leaves out those it would have cloned, or ``None`` as soon as one
-        clone fails.
+        leaves out those it would have cloned.
+
+    Raises:
+        CloneError: As soon as one clone fails, naming its step and how long
+            it took. The checkouts cloned before it are kept.
     """
     cloned: list[SkillSource] = []
     for position, inspection in enumerate(inspections, start=1):
@@ -698,8 +707,7 @@ def _clone_missing(
             git.clone(source.repository, source.branch, source.checkout)
         except CloneError as error:
             took = _elapsed(clock() - started)
-            report(f"{step}: clone failed after {took}: {error}")
-            return None
+            raise CloneError(f"{step}: clone failed after {took}: {error}") from error
         report(f"{step}: cloned in {_elapsed(clock() - started)}")
         cloned.append(source)
     return tuple(cloned)
@@ -713,7 +721,7 @@ def borrow_skills(
     dry_run: bool,
     clock: Clock,
     report: Report,
-) -> int:
+) -> Result:
     """Clone each missing skill source, then link every skill into ``checkout``.
 
     Everything the run would do is decided before any of it is done, twice:
@@ -731,12 +739,14 @@ def borrow_skills(
         git: What clones a repository and names a checkout's origin.
         dry_run: Report what would change without changing anything.
         clock: Returns the current time in seconds, to measure elapsed time.
-        report: Receives each line of progress as soon as it is known.
+        report: Receives each step of cloning as soon as it is known, so that
+            it stays in order with git's own progress meter.
 
     Returns:
-        Exit code 0 when every skill is linked and ignored, or 1 when a
-        conflict, a missing skill, a failed clone, or an ignore file that
-        cannot be used stopped the run.
+        Exit code 0 with one line per link, exception, and ignore pattern and
+        a summary, when every skill is linked and ignored. Exit code 1 with
+        the lines that say why, when a conflict, a missing skill, a failed
+        clone, or an ignore file that cannot be used stopped the run.
 
     Raises:
         OSError: If a checkout cannot be searched or a link cannot be created.
@@ -755,9 +765,10 @@ def borrow_skills(
         ],
     )
     if blocked:
-        return _refuse(report, blocked)
+        return _refused(*blocked)
 
     def plan(readable: Sequence[SkillSource]) -> _Borrowing:
+        """Decide what the run would do, reading only ``readable`` checkouts."""
         unread = tuple(source for source in sources if source not in readable)
         return _plan_borrowing(checkout, readable, unread)
 
@@ -769,42 +780,37 @@ def borrow_skills(
     try:
         borrowing = plan(already_cloned)
         if borrowing.refusal:
-            return _refuse(report, borrowing.refusal)
+            return _refused(*borrowing.refusal)
         cloned = _clone_missing(
             inspections, git, dry_run=dry_run, clock=clock, report=report
         )
-        if cloned is None:
-            return _refuse(
-                report,
-                (
-                    "Nothing was linked. Checkouts already cloned are kept, so "
-                    "fix the problem and run it again.",
-                ),
-            )
         if cloned != already_cloned:
             borrowing = plan(cloned)
             if borrowing.refusal:
-                return _refuse(report, borrowing.refusal)
+                return _refused(*borrowing.refusal)
         if not dry_run:
             _carry_out(borrowing)
-    except IgnoreFileError as error:
-        return _refuse(
-            report,
-            (f"Nothing was linked, because the links cannot be ignored: {error}",),
+    except CloneError as error:
+        return _refused(
+            str(error),
+            "Nothing was linked. Checkouts already cloned are kept, so fix the "
+            "problem and run it again.",
         )
-    for line in borrowing.lines(dry_run=dry_run):
-        report(line)
+    except IgnoreFileError as error:
+        return _refused(
+            f"Nothing was linked, because the links cannot be ignored: {error}"
+        )
 
     took = _elapsed(clock() - started)
     if dry_run:
-        report(f"Dry run finished in {took}: nothing was changed.")
-        return EXIT_OK
-    report(
-        f"Borrowed {_count(len(borrowing.link_plan.links), 'skill')} from "
-        f"{_count(len(sources), 'skill source')} in {took}."
-    )
-    report(f"Run `{LINK_AGENT_FILES_COMMAND}` to link them into your agent homes.")
-    return EXIT_OK
+        ending: tuple[str, ...] = (f"Dry run finished in {took}: nothing was changed.",)
+    else:
+        ending = (
+            f"Borrowed {_count(len(borrowing.link_plan.links), 'skill')} from "
+            f"{_count(len(sources), 'skill source')} in {took}.",
+            f"Run `{LINK_AGENT_FILES_COMMAND}` to link them into your agent homes.",
+        )
+    return Result(EXIT_OK, (*borrowing.lines(dry_run=dry_run), *ending))
 
 
 def run(
@@ -816,7 +822,7 @@ def run(
     clock: Clock,
     report: Report,
     dry_run: bool = False,
-) -> int:
+) -> Result:
     """Borrow the skills of every skill source listed in a manifest file.
 
     Args:
@@ -825,38 +831,34 @@ def run(
         manifest: The file listing the skill sources.
         git: What clones a repository and names a checkout's origin.
         clock: Returns the current time in seconds, to measure elapsed time.
-        report: Receives each line of progress as soon as it is known.
+        report: Receives each step of cloning as soon as it is known.
         dry_run: Report what would change without changing anything.
 
     Returns:
-        The exit code. Running from a linked worktree is refused, because the
-        links would be created where no agent home looks and would vanish with
-        the worktree. A manifest that cannot be read or used is refused too.
+        The exit code and the lines to report, as ``borrow_skills`` describes.
+        Running from a linked worktree is refused, because the links would be
+        created where no agent home looks and would vanish with the worktree.
+        A manifest that cannot be read or used is refused too.
 
     Raises:
         OSError: If a checkout cannot be searched or a link cannot be created,
             as ``borrow_skills`` describes.
     """
-    refusal = worktree_refusal(checkout)
-    if refusal:
-        return _refuse(report, refusal)
+    wrong_checkout = worktree_refusal(checkout)
+    if wrong_checkout:
+        return _refused(*wrong_checkout)
     try:
         text = manifest.read_text(encoding="utf-8")
     except UnicodeDecodeError:
-        return _refuse(
-            report,
-            (f"Cannot read the skill sources in {manifest}: it is not UTF-8 text",),
+        return _refused(
+            f"Cannot read the skill sources in {manifest}: it is not UTF-8 text"
         )
     except OSError as error:
-        return _refuse(
-            report, (f"Cannot read the skill sources in {manifest}: {error}",)
-        )
+        return _refused(f"Cannot read the skill sources in {manifest}: {error}")
     try:
         sources = parse_manifest(text, home)
     except ManifestError as error:
-        return _refuse(
-            report, (f"Cannot use the skill sources in {manifest}: {error}",)
-        )
+        return _refused(f"Cannot use the skill sources in {manifest}: {error}")
     return borrow_skills(
         checkout, sources, git, dry_run=dry_run, clock=clock, report=report
     )
@@ -970,14 +972,16 @@ def main(
     """
     arguments = _parse_arguments(argv)
     home = Path.home() if arguments.home is None else arguments.home
-    return run(
-        checkout,
-        home.expanduser().absolute(),
-        checkout / MANIFEST,
-        SubprocessGit(),
-        clock=time.monotonic,
-        report=_print_now,
-        dry_run=arguments.dry_run,
+    return print_result(
+        run(
+            checkout,
+            home.expanduser().absolute(),
+            checkout / MANIFEST,
+            SubprocessGit(),
+            clock=time.monotonic,
+            report=_print_now,
+            dry_run=arguments.dry_run,
+        )
     )
 
 

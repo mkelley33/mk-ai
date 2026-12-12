@@ -164,19 +164,32 @@ class Borrowing:
         self.checkout = checkout
         self.git = git
         self.clock = clock
+        self.reported: list[str] = []
         self.lines: list[str] = []
 
+    def _report(self, line: str) -> None:
+        """Keep a line of progress, which is also a line of the run."""
+        self.reported.append(line)
+        self.lines.append(line)
+
     def __call__(self, *sources: SkillSource, dry_run: bool = False) -> int:
-        """Borrow from ``sources`` and return the exit code of the run."""
+        """Borrow from ``sources`` and return the exit code of the run.
+
+        ``reported`` then holds the progress that was reported while it ran,
+        and ``lines`` everything the run had to say, in order.
+        """
+        self.reported.clear()
         self.lines.clear()
-        return borrow_skills(
+        result = borrow_skills(
             self.checkout,
             sources,
             self.git,
             dry_run=dry_run,
             clock=self.clock,
-            report=self.lines.append,
+            report=self._report,
         )
+        self.lines.extend(result.lines)
+        return result.exit_code
 
     def skill(self, name: str) -> Path:
         """The path a borrowed skill named ``name`` is linked at."""
@@ -1159,6 +1172,28 @@ class TestRefusing:
             for line in borrow.lines
         )
 
+    def test_failed_clone_is_explained_by_the_refusal_not_as_progress(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        gone = source(home, "gone", "git@example.com:nobody/gone.git", "skill")
+
+        borrow(gone)
+
+        assert borrow.reported == [
+            f"[1/1] gone: cloning {gone.repository} into {gone.checkout}"
+        ]
+        assert any("clone failed" in line for line in borrow.lines)
+
+    def test_conflict_is_explained_by_the_refusal_not_as_progress(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.skill("archify").mkdir(parents=True)
+
+        borrow(archify)
+
+        assert borrow.reported == []
+        assert any(line.startswith("conflict:") for line in borrow.lines)
+
     def test_run_after_a_failed_clone_keeps_the_checkouts_already_cloned(
         self, borrow: Borrowing, archify: SkillSource, home: Path
     ) -> None:
@@ -1266,9 +1301,9 @@ class TestRunningFromTheManifest:
     def borrow_from(
         self, checkout: Path, home: Path, manifest: Path, git: FakeGit
     ) -> int:
-        """Run against ``manifest``, keeping what is reported in ``lines``."""
+        """Run against ``manifest``, keeping what the run says in ``lines``."""
         self.lines: list[str] = []
-        return run(
+        result = run(
             checkout,
             home,
             manifest,
@@ -1276,6 +1311,8 @@ class TestRunningFromTheManifest:
             clock=FakeClock(),
             report=self.lines.append,
         )
+        self.lines.extend(result.lines)
+        return result.exit_code
 
     def test_skills_listed_in_the_manifest_are_borrowed(
         self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
@@ -1499,13 +1536,36 @@ class TestCommandLine:
         assert not (project / ".gitignore").exists()
         assert "would clone" in capsys.readouterr().out
 
+    def test_refusal_is_printed_to_the_error_stream(
+        self, project: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        in_the_way = project / ".agents" / "skills" / "alpha"
+        in_the_way.mkdir()
+
+        exit_code = main(["--home", str(home)], checkout=project)
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert f"conflict: {in_the_way} is a directory" in captured.err
+        assert captured.out == ""
+
+    def test_successful_run_prints_nothing_to_the_error_stream(
+        self, project: Path, home: Path, capfd: pytest.CaptureFixture[str]
+    ) -> None:
+        exit_code = main(["--home", str(home), "--dry-run"], checkout=project)
+
+        captured = capfd.readouterr()
+        assert exit_code == 0
+        assert "Dry run finished" in captured.out
+        assert captured.err == ""
+
     def test_checkout_without_a_manifest_exits_nonzero(
         self, checkout: Path, home: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         exit_code = main(["--home", str(home)], checkout=checkout)
 
         assert exit_code == 1
-        assert "third-party-skills.json" in capsys.readouterr().out
+        assert "third-party-skills.json" in capsys.readouterr().err
 
 
 def test_manifest_shipped_with_the_repository_can_be_used(home: Path) -> None:
