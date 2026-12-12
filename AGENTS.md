@@ -80,3 +80,12 @@ Ask for approval before:
 - Adding new dependencies (`uv add`)
 - Deleting files
 - Running `git commit` or `git push`
+
+## Lessons
+
+- **Read what an entry point reaches before running a new test of it.** A test
+  written first runs against the code as it stands. A test of a `main` that is
+  still wired to the real home folder, the shipped manifest, or the network
+  uses them: one such run cloned four real repositories into a temp folder.
+  Make the first failing run one that cannot reach real state, for example by
+  passing an option the entry point does not accept yet.
