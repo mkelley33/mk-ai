@@ -121,7 +121,8 @@ Generate Mermaid source for the setup and requirements instructions for this fea
 ## Conventions
 
 - Match the project stack in commands and examples: Next.js App Router + TypeScript, pnpm,
-  Prisma v6 + MongoDB, Tailwind v4, Vitest/Playwright, AWS s3, AWS cloudfront, AWS ec2, AWS lambda, and React.
+  Prisma v6 + MongoDB, Tailwind v4, Vitest/Playwright, AWS s3, AWS cloudfront, AWS ec2, AWS lambda, and React
+  or whatever the project stack is.
 - Commands must be runnable as written for this repo — verify script names against
   `package.json` rather than assuming `npm`/`yarn`.
 - Prefer dense, copy-ready command blocks over prose.
