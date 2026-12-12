@@ -83,6 +83,19 @@ def inspect_link(link: Link) -> Inspection:
     return Inspection(link, LinkState.MISSING)
 
 
+def _target_clashes(links: Sequence[Link]) -> tuple[str, ...]:
+    """Describe every destination that links with different targets share."""
+    targets: dict[Path, list[Path]] = {}
+    for link in links:
+        targets.setdefault(link.destination, []).append(link.target)
+    return tuple(
+        f"{destination} cannot link to both "
+        + " and ".join(str(target) for target in clashing)
+        for destination, clashing in targets.items()
+        if len(clashing) > 1
+    )
+
+
 @dataclass(frozen=True)
 class LinkPlan:
     """What creating a set of links would do, worked out before creating any.
@@ -90,17 +103,29 @@ class LinkPlan:
     Attributes:
         inspections: Each distinct link asked for, in the order asked, with
             the state its destination was in when the plan was made.
-        conflicts: What stands in the way, one line each. Empty when every
-            link that is not in place yet can be created.
     """
 
     inspections: tuple[Inspection, ...]
-    conflicts: tuple[str, ...]
 
     @property
     def links(self) -> tuple[Link, ...]:
         """The links the plan covers."""
         return tuple(inspection.link for inspection in self.inspections)
+
+    @property
+    def conflicts(self) -> tuple[str, ...]:
+        """What stands in the way, one line each.
+
+        There is one for each destination two of the links want for different
+        targets, then one for each destination that is blocked. It is empty
+        when every link that is not in place yet can be created.
+        """
+        blockers = (
+            inspection.blocker
+            for inspection in self.inspections
+            if inspection.state is LinkState.BLOCKED
+        )
+        return tuple(dict.fromkeys((*_target_clashes(self.links), *blockers)))
 
     @property
     def refusal(self) -> tuple[str, ...]:
@@ -125,19 +150,6 @@ class LinkPlan:
         )
 
 
-def _target_clashes(links: Sequence[Link]) -> tuple[str, ...]:
-    """Describe every destination that links with different targets share."""
-    targets: dict[Path, list[Path]] = {}
-    for link in links:
-        targets.setdefault(link.destination, []).append(link.target)
-    return tuple(
-        f"{destination} cannot link to both "
-        + " and ".join(str(target) for target in clashing)
-        for destination, clashing in targets.items()
-        if len(clashing) > 1
-    )
-
-
 def plan_links(links: Sequence[Link]) -> LinkPlan:
     """Work out what creating ``links`` would do, without creating any.
 
@@ -149,15 +161,7 @@ def plan_links(links: Sequence[Link]) -> LinkPlan:
         other than its link, or lies under something that is not a folder,
         and for each destination two of the links want for different targets.
     """
-    distinct = tuple(dict.fromkeys(links))
-    inspections = tuple(inspect_link(link) for link in distinct)
-    blockers = (
-        inspection.blocker
-        for inspection in inspections
-        if inspection.state is LinkState.BLOCKED
-    )
-    conflicts = tuple(dict.fromkeys((*_target_clashes(distinct), *blockers)))
-    return LinkPlan(inspections, conflicts)
+    return LinkPlan(tuple(inspect_link(link) for link in dict.fromkeys(links)))
 
 
 def create_links(plan: LinkPlan) -> None:
