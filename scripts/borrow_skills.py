@@ -538,19 +538,23 @@ class _Borrowing:
 
     @property
     def refusal(self) -> tuple[str, ...]:
-        """The lines that refuse the run, or none when it can go ahead."""
+        """The lines that refuse the run, or none when it can go ahead.
+
+        Every reason is given at once: each skill that is not in its checkout,
+        then each conflict.
+        """
         missing = tuple(
             f"missing: {folders.source.name} has no skill folder matching "
             f"{skills_entry!r} in {folders.source.checkout}"
             for folders in self.found
             for skills_entry in folders.unmatched
         )
-        if missing:
-            return (
-                "Nothing was linked. These skills are not in their checkouts:",
-                *missing,
-            )
-        return self.link_plan.refusal
+        heading = (
+            ("Nothing was linked. These skills are not in their checkouts:",)
+            if missing
+            else ()
+        )
+        return (*heading, *missing, *self.link_plan.refusal)
 
     def lines(self, *, dry_run: bool) -> tuple[str, ...]:
         """Report every link, skill left out, and ignore pattern, in that order.

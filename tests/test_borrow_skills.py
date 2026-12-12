@@ -1015,6 +1015,22 @@ class TestRefusing:
             for line in borrow.lines
         )
 
+    def test_missing_skill_does_not_hide_a_conflict(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        both = source(home, "archify", ARCHIFY_URL, "archify", "gone")
+        add_skill(both.checkout / "archify")
+        borrow.git.origins[both.checkout] = ARCHIFY_URL
+        add_skill(borrow.skill("archify"))
+
+        exit_code = borrow(both)
+
+        assert exit_code == 1
+        assert any(
+            line.startswith("missing:") and "'gone'" in line for line in borrow.lines
+        )
+        assert f"conflict: {borrow.skill('archify')} is a directory" in borrow.lines
+
     def test_failed_clone_links_nothing_and_says_why(
         self, borrow: Borrowing, archify: SkillSource, home: Path
     ) -> None:
