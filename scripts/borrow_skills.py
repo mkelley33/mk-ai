@@ -15,23 +15,21 @@ stream, creates no link, and exits with status 1.
 """
 
 import argparse
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 from checkout import (
     DEFAULT_CHECKOUT,
-    GIT_ENTRY,
     SHARED_HOME,
     SKILLS_FOLDER,
     holds_disabled_skill,
     holds_skill,
     worktree_refusal,
 )
+from git_checkouts import CloneError, Git, SubprocessGit
 from ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
 from links import Link, LinkPlan, create_links, plan_links
 from result import (
@@ -55,24 +53,6 @@ LINK_AGENT_FILES_COMMAND = "uv run python scripts/link_agent_files.py"
 
 type Clock = Callable[[], float]
 type Report = Callable[[str], None]
-
-
-class CloneError(RuntimeError):
-    """A repository could not be cloned."""
-
-
-class Git(Protocol):
-    """The two things borrowing needs from git."""
-
-    def origin_of(self, checkout: Path) -> str | None:
-        """Return the repository ``checkout`` was cloned from, if it is a checkout."""
-
-    def clone(self, repository: str, branch: str, checkout: Path) -> None:
-        """Clone ``branch`` of ``repository`` into ``checkout``.
-
-        Raises:
-            CloneError: If the repository could not be cloned.
-        """
 
 
 @dataclass(frozen=True)
@@ -547,74 +527,6 @@ def run(
     return borrow_skills(
         checkout, sources, git, dry_run=dry_run, clock=clock, report=report
     )
-
-
-class SubprocessGit:
-    """Git run as a subprocess, with its own progress meter left on screen."""
-
-    def origin_of(self, checkout: Path) -> str | None:
-        """Return the repository ``checkout`` was cloned from.
-
-        Args:
-            checkout: The folder to ask about.
-
-        Returns:
-            The URL of its ``origin`` remote as the checkout stores it, which
-            is the URL it was cloned from, or ``None`` when the folder is not
-            the root of a checkout or has no such remote.
-        """
-        # Without this, git would answer for whatever checkout encloses the folder.
-        if not (checkout / GIT_ENTRY).exists():
-            return None
-        # `git remote get-url` would answer with the URL as a `url.*.insteadOf`
-        # rule rewrites it, which is not the URL a manifest names.
-        completed = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(checkout),
-                "config",
-                "--local",
-                "--get",
-                "remote.origin.url",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if completed.returncode != 0:
-            return None
-        return completed.stdout.strip() or None
-
-    def clone(self, repository: str, branch: str, checkout: Path) -> None:
-        """Clone the latest commit of ``branch`` of ``repository``.
-
-        Git writes its progress meter straight to the terminal while it runs.
-
-        Args:
-            repository: The URL to clone from.
-            branch: The branch to check out.
-            checkout: The folder to clone into, which must not exist yet.
-
-        Raises:
-            CloneError: If git cannot be run or exits with a failure status.
-        """
-        command = [
-            "git",
-            "clone",
-            "--progress",
-            "--depth=1",
-            f"--branch={branch}",
-            "--",
-            repository,
-            str(checkout),
-        ]
-        try:
-            completed = subprocess.run(command, check=False)
-        except OSError as error:
-            raise CloneError(f"git could not be run: {error}") from error
-        if completed.returncode != 0:
-            raise CloneError(f"git clone exited with status {completed.returncode}")
 
 
 def _print_now(line: str) -> None:
