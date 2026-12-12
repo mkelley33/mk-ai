@@ -25,7 +25,7 @@ from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
-from link_agent_files import (
+from checkout import (
     DEFAULT_CHECKOUT,
     EXIT_OK,
     EXIT_REFUSED,
@@ -33,11 +33,9 @@ from link_agent_files import (
     SHARED_HOME,
     SKILL_FILE,
     SKILLS_FOLDER,
-    Link,
-    LinkState,
-    inspect_link,
     primary_checkout_for,
 )
+from links import Link, LinkState, inspect_link
 
 DEFAULT_MANIFEST = DEFAULT_CHECKOUT / "scripts" / "third-party-skills.json"
 MANIFEST_FIELDS = frozenset(

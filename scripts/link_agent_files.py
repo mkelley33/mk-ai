@@ -16,15 +16,20 @@ import argparse
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum
 from pathlib import Path
 
-DEFAULT_CHECKOUT = Path(__file__).resolve().parents[1]
+from checkout import (
+    DEFAULT_CHECKOUT,
+    EXIT_OK,
+    EXIT_REFUSED,
+    SHARED_HOME,
+    SKILLS_FOLDER,
+    primary_checkout_for,
+    skill_names,
+)
+from links import Link, LinkState, inspect_link
 
-SHARED_HOME = ".agents"
 CLAUDE_HOME = ".claude"
-SKILLS_FOLDER = "skills"
-SKILL_FILE = "SKILL.md"
 USER_AGENTS_SOURCE = "USER_AGENTS.md"
 USER_AGENTS_LINK = "AGENTS.md"
 CLAUDE_INSTRUCTIONS_LINK = "CLAUDE.md"
@@ -35,38 +40,6 @@ SHARED_HOME_FROM_CLAUDE = Path("..") / SHARED_HOME
 # What a link inside the Claude skills folder stores to reach a shared skill.
 SHARED_SKILLS_FROM_CLAUDE_SKILLS = Path("..") / ".." / SHARED_HOME / SKILLS_FOLDER
 
-GIT_ENTRY = ".git"
-GIT_DIR_PREFIX = "gitdir:"
-GIT_WORKTREES_FOLDER = "worktrees"
-
-EXIT_OK = 0
-EXIT_REFUSED = 1
-
-
-@dataclass(frozen=True)
-class Link:
-    """A symbolic link to create: where it lives and what it stores."""
-
-    destination: Path
-    target: Path
-
-
-class LinkState(Enum):
-    """What currently occupies a link's destination."""
-
-    MISSING = "missing"
-    LINKED = "linked"
-    BLOCKED = "blocked"
-
-
-@dataclass(frozen=True)
-class Inspection:
-    """The state of one link's destination, with the blocker if there is one."""
-
-    link: Link
-    state: LinkState
-    blocker: str = ""
-
 
 @dataclass(frozen=True)
 class Result:
@@ -74,42 +47,6 @@ class Result:
 
     exit_code: int
     lines: tuple[str, ...]
-
-
-def primary_checkout_for(checkout: Path) -> Path | None:
-    """Find the primary checkout that ``checkout`` is a linked worktree of.
-
-    Args:
-        checkout: The root folder of a checkout of this repository.
-
-    Returns:
-        The primary checkout's root, or ``None`` when ``checkout`` is not a
-        linked worktree (it is the primary checkout, or has no git data).
-    """
-    git_entry = checkout / GIT_ENTRY
-    if not git_entry.is_file():
-        return None
-    for line in git_entry.read_text(encoding="utf-8").splitlines():
-        if not line.startswith(GIT_DIR_PREFIX):
-            continue
-        git_dir = (checkout / line.removeprefix(GIT_DIR_PREFIX).strip()).resolve()
-        if git_dir.parent.name == GIT_WORKTREES_FOLDER:
-            return git_dir.parent.parent.parent
-    return None
-
-
-def skill_names(checkout: Path) -> tuple[str, ...]:
-    """List the skills in ``checkout``: folders that hold a skill file."""
-    skills = checkout / SHARED_HOME / SKILLS_FOLDER
-    if not skills.is_dir():
-        return ()
-    return tuple(
-        sorted(
-            folder.name
-            for folder in skills.iterdir()
-            if (folder / SKILL_FILE).is_file()
-        )
-    )
 
 
 def desired_links(checkout: Path, home: Path) -> tuple[Link, ...]:
@@ -143,34 +80,6 @@ def desired_links(checkout: Path, home: Path) -> tuple[Link, ...]:
         for name in skill_names(checkout)
     )
     return fixed + skills
-
-
-def _blocking_ancestor(destination: Path) -> Path | None:
-    """Find the nearest existing ancestor if it cannot hold ``destination``."""
-    for ancestor in destination.parents:
-        if ancestor.is_symlink() or ancestor.exists():
-            return None if ancestor.is_dir() else ancestor
-    return None
-
-
-def inspect_link(link: Link) -> Inspection:
-    """Report whether ``link`` is missing, already in place, or blocked."""
-    destination = link.destination
-    ancestor = _blocking_ancestor(destination)
-    if ancestor is not None:
-        return Inspection(link, LinkState.BLOCKED, f"{ancestor} is not a directory")
-    if destination.is_symlink():
-        stored = destination.readlink()
-        if stored == link.target:
-            return Inspection(link, LinkState.LINKED)
-        return Inspection(
-            link, LinkState.BLOCKED, f"{destination} is a link to {stored}"
-        )
-    if destination.is_dir():
-        return Inspection(link, LinkState.BLOCKED, f"{destination} is a directory")
-    if destination.exists():
-        return Inspection(link, LinkState.BLOCKED, f"{destination} is a file")
-    return Inspection(link, LinkState.MISSING)
 
 
 def stale_skill_links(home: Path, owned: frozenset[Path]) -> tuple[Path, ...]:

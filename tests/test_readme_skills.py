@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from link_agent_files import (
+from checkout import (
     DEFAULT_CHECKOUT,
     SHARED_HOME,
     SKILL_FILE,
