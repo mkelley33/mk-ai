@@ -145,10 +145,10 @@ def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
 def unlink_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
     """Remove the links linking creates, and stale Claude skill links.
 
-    A destination is removed only when it is a link storing exactly what
-    linking would store today. Real files, real folders, and links pointing
-    elsewhere are left alone and reported. See ``stale_skill_links`` for the
-    dangling links that are also removed.
+    A destination is removed only when it is a link that leads where linking
+    would point it today, however the link spells that place. Real files,
+    real folders, and links pointing elsewhere are left alone and reported.
+    See ``stale_skill_links`` for the dangling links that are also removed.
 
     Args:
         checkout: The root folder of the primary checkout.
