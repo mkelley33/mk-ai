@@ -16,7 +16,7 @@ metadata:
 
 Create a symbolic link from the source to the target path. You (the model) perform the operation directly in your own turn — no API call, no key, no network.
 If a user specifies a source ending in a slash (`/`), treat it as a directory.
-If a user specifies a source ending in a slash (`/*`), treat it as all files within the directory.
+If a user specifies a source ending in a slash and asterisk (`/*`), treat it as all files within the directory.
 
 ---
 
