@@ -27,7 +27,7 @@ from checkout import (
     skill_names,
     worktree_refusal,
 )
-from links import Link, LinkState, inspect_link
+from links import Link, LinkState, create_links, inspect_link, plan_links
 
 CLAUDE_HOME = ".claude"
 USER_AGENTS_SOURCE = "USER_AGENTS.md"
@@ -112,12 +112,6 @@ def stale_skill_links(home: Path, owned: frozenset[Path]) -> tuple[Path, ...]:
     )
 
 
-def _create(link: Link) -> None:
-    """Create ``link``, along with any missing folders above it."""
-    link.destination.parent.mkdir(parents=True, exist_ok=True)
-    link.destination.symlink_to(link.target)
-
-
 def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
     """Create every missing link, or nothing at all if anything is in the way.
 
@@ -148,32 +142,12 @@ def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
             ),
         )
 
-    inspections = tuple(inspect_link(link) for link in links)
-    conflicts = tuple(
-        inspection.blocker
-        for inspection in inspections
-        if inspection.state is LinkState.BLOCKED
-    )
-    if conflicts:
-        return Result(
-            EXIT_REFUSED,
-            (
-                "Nothing was linked. Move these out of the way and run it again:",
-                *dict.fromkeys(f"conflict: {blocker}" for blocker in conflicts),
-            ),
-        )
-
-    verb = "would link" if dry_run else "linked"
-    lines: list[str] = []
-    for inspection in inspections:
-        link = inspection.link
-        if inspection.state is LinkState.LINKED:
-            lines.append(f"already linked: {link.destination} -> {link.target}")
-            continue
-        if not dry_run:
-            _create(link)
-        lines.append(f"{verb}: {link.destination} -> {link.target}")
-    return Result(EXIT_OK, tuple(lines))
+    plan = plan_links(links)
+    if plan.conflicts:
+        return Result(EXIT_REFUSED, plan.refusal)
+    if not dry_run:
+        create_links(plan)
+    return Result(EXIT_OK, plan.lines(dry_run=dry_run))
 
 
 def unlink_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
