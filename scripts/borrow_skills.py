@@ -99,10 +99,10 @@ class SkillsEntry:
     """One entry of a skill source's skills: a skill folder, or all in a folder.
 
     Attributes:
-        written: The entry as the manifest wrote it, used in reports.
+        written: The skills entry as the manifest wrote it, used in reports.
         folder: A path inside the checkout: the skill folder itself, or the
             folder whose skill folders are meant.
-        every_folder_inside: Whether the entry stands for each skill folder
+        every_folder_inside: Whether it stands for each skill folder
             directly inside ``folder``, not for ``folder`` itself.
     """
 
@@ -112,13 +112,13 @@ class SkillsEntry:
 
     @classmethod
     def parse(cls, written: object) -> Self:
-        """Read one entry: a folder inside the checkout, or ``folder/*``.
+        """Read a skills entry: a folder inside the checkout, or ``folder/*``.
 
         Args:
-            written: The entry as the manifest wrote it.
+            written: The skills entry as the manifest wrote it.
 
         Returns:
-            The entry, knowing which of the two kinds it is.
+            The skills entry, knowing which of the two kinds it is.
 
         Raises:
             ManifestError: If it is not a path that stays inside the checkout,
@@ -146,7 +146,8 @@ class SkillSource:
         branch: The branch to check out.
         checkout: The folder its clone lives in.
         skills: Which folders of the checkout are the skills to borrow.
-        excluded: Names of skill folders to leave out of what ``skills`` matches.
+        exceptions: Names of skill folders to leave out of what ``skills``
+            matches.
     """
 
     name: str
@@ -154,7 +155,7 @@ class SkillSource:
     branch: str
     checkout: Path
     skills: tuple[SkillsEntry, ...]
-    excluded: tuple[str, ...] = ()
+    exceptions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -197,9 +198,10 @@ class _SkillFolders:
     Attributes:
         source: The skill source whose checkout was searched.
         folders: The skill folders to borrow.
-        left_out: The skill folders found but excluded by the skill source.
+        left_out: The skill folders found but left out, as exceptions of
+            the skill source.
         unmatched: The skills entries that found no skill folder.
-        unused_exceptions: The excluded names that no skill folder found has,
+        unused_exceptions: The exceptions that no skill folder found has,
             as a misspelt one would be.
     """
 
@@ -234,12 +236,12 @@ def _checkout_path(written: str, home: Path, where: str) -> Path:
 def _skills_entries(written: Sequence[object], where: str) -> tuple[SkillsEntry, ...]:
     """Read a manifest entry's skills, naming the entry in any complaint."""
     try:
-        return tuple(SkillsEntry.parse(entry) for entry in written)
+        return tuple(SkillsEntry.parse(skills_entry) for skills_entry in written)
     except ManifestError as error:
         raise ManifestError(f"{where}: {error}") from error
 
 
-def _excluded_names(written: object, where: str) -> tuple[str, ...]:
+def _exception_names(written: object, where: str) -> tuple[str, ...]:
     """Check a manifest entry's exceptions: a list of skill folder names."""
     if not isinstance(written, list) or not all(
         isinstance(name, str)
@@ -275,7 +277,7 @@ def _skill_source(entry: object, position: int, home: Path) -> SkillSource:
         branch=_required_text(entry, "branch", where),
         checkout=_checkout_path(_required_text(entry, "checkout", where), home, where),
         skills=_skills_entries(skills, where),
-        excluded=_excluded_names(entry.get("except", []), where),
+        exceptions=_exception_names(entry.get("except", []), where),
     )
 
 
@@ -340,10 +342,12 @@ def _can_be_borrowed(folder: Path) -> bool:
     return holds_skill(folder) or holds_disabled_skill(folder)
 
 
-def _matching_folders(source: SkillSource, entry: SkillsEntry) -> tuple[Path, ...]:
+def _matching_folders(
+    source: SkillSource, skills_entry: SkillsEntry
+) -> tuple[Path, ...]:
     """List the skill folders one skills entry names in a cloned checkout."""
-    folder = source.checkout / entry.folder
-    if not entry.every_folder_inside:
+    folder = source.checkout / skills_entry.folder
+    if not skills_entry.every_folder_inside:
         return (folder,) if _can_be_borrowed(folder) else ()
     if not folder.is_dir():
         return ()
@@ -354,20 +358,20 @@ def _skill_folders(source: SkillSource) -> _SkillFolders:
     """Find the skill folders a skill source offers. Its checkout must exist."""
     matched: list[Path] = []
     unmatched: list[str] = []
-    for entry in source.skills:
-        matches = _matching_folders(source, entry)
+    for skills_entry in source.skills:
+        matches = _matching_folders(source, skills_entry)
         matched.extend(matches)
         if not matches:
-            unmatched.append(entry.written)
+            unmatched.append(skills_entry.written)
     # Two entries can name one folder; it is still one skill.
     distinct = tuple(dict.fromkeys(matched))
     names = {folder.name for folder in distinct}
     return _SkillFolders(
         source=source,
-        folders=tuple(f for f in distinct if f.name not in source.excluded),
-        left_out=tuple(f for f in distinct if f.name in source.excluded),
+        folders=tuple(f for f in distinct if f.name not in source.exceptions),
+        left_out=tuple(f for f in distinct if f.name in source.exceptions),
         unmatched=tuple(unmatched),
-        unused_exceptions=tuple(n for n in source.excluded if n not in names),
+        unused_exceptions=tuple(n for n in source.exceptions if n not in names),
     )
 
 
@@ -601,9 +605,10 @@ class _Borrowing:
                 for name in folders.unused_exceptions
             ),
             *(
-                f"would link: {entry.written!r} from {source.checkout} once cloned"
+                f"would link: {skills_entry.written!r} from {source.checkout} "
+                "once cloned"
                 for source in self.unread
-                for entry in source.skills
+                for skills_entry in source.skills
             ),
             *(
                 f"{ignored}: {pattern} in {self.ignore_file.path}"
@@ -615,13 +620,14 @@ class _Borrowing:
 def _named_folders(source: SkillSource) -> tuple[Path, ...]:
     """List the skill folders a skill source names outright, cloned or not.
 
-    Where they would be linked is known before the clone. What an entry for
-    every folder inside a folder stands for is not.
+    Where they would be linked is known before the clone. What a skills entry
+    for every folder inside a folder stands for is not.
     """
     return tuple(
-        source.checkout / entry.folder
-        for entry in source.skills
-        if not entry.every_folder_inside and entry.folder.name not in source.excluded
+        source.checkout / skills_entry.folder
+        for skills_entry in source.skills
+        if not skills_entry.every_folder_inside
+        and skills_entry.folder.name not in source.exceptions
     )
 
 
@@ -705,11 +711,11 @@ def _clone_missing(
             report(f"{step}: already cloned at {source.checkout}")
             cloned.append(source)
             continue
-        where = f"{source.repository} into {source.checkout}"
+        route = f"{source.repository} into {source.checkout}"
         if dry_run:
-            report(f"{step}: would clone {where}")
+            report(f"{step}: would clone {route}")
             continue
-        report(f"{step}: cloning {where}")
+        report(f"{step}: cloning {route}")
         started = clock()
         try:
             git.clone(source.repository, source.branch, source.checkout)

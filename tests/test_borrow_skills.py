@@ -96,7 +96,7 @@ def source(
     repository: str,
     *skills: str,
     branch: str = "main",
-    excluded: tuple[str, ...] = (),
+    exceptions: tuple[str, ...] = (),
 ) -> SkillSource:
     """Build a skill source whose checkout sits under ``home``."""
     return SkillSource(
@@ -105,7 +105,7 @@ def source(
         branch=branch,
         checkout=home / "foss" / name,
         skills=tuple(SkillsEntry.parse(written) for written in skills),
-        excluded=excluded,
+        exceptions=exceptions,
     )
 
 
@@ -282,12 +282,12 @@ class TestParsingTheManifest:
 
         sources = parse_manifest(json.dumps([entry]), home)
 
-        assert sources[0].excluded == ("tdd", "why")
+        assert sources[0].exceptions == ("tdd", "why")
 
     def test_entry_without_except_leaves_nothing_out(self, home: Path) -> None:
         sources = parse_manifest(json.dumps([self.entry()]), home)
 
-        assert sources[0].excluded == ()
+        assert sources[0].exceptions == ()
 
     def test_description_is_optional(self, home: Path) -> None:
         entry = self.entry()
@@ -472,7 +472,7 @@ class TestLeavingSkillsOut:
 
     def test_skill_left_out_is_not_linked(self, borrow: Borrowing, home: Path) -> None:
         pocock = source(
-            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("tdd",)
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", exceptions=("tdd",)
         )
 
         exit_code = borrow(pocock)
@@ -485,7 +485,7 @@ class TestLeavingSkillsOut:
     ) -> None:
         url = "git@example.com:someone/pstack.git"
         borrow.git.repositories[url] = ("pstack/skills/tdd", "pstack/skills/why")
-        pstack = source(home, "pstack", url, "pstack/skills/*", excluded=("tdd",))
+        pstack = source(home, "pstack", url, "pstack/skills/*", exceptions=("tdd",))
 
         exit_code = borrow(pocock, pstack)
 
@@ -498,7 +498,7 @@ class TestLeavingSkillsOut:
         self, borrow: Borrowing, home: Path
     ) -> None:
         pocock = source(
-            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("tdd",)
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", exceptions=("tdd",)
         )
 
         borrow(pocock)
@@ -510,7 +510,7 @@ class TestLeavingSkillsOut:
         self, borrow: Borrowing, home: Path
     ) -> None:
         pocock = source(
-            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("tdd",)
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", exceptions=("tdd",)
         )
 
         borrow(pocock)
@@ -523,7 +523,11 @@ class TestLeavingSkillsOut:
         self, borrow: Borrowing, home: Path
     ) -> None:
         pocock = source(
-            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("gone",)
+            home,
+            "matt-pocock",
+            POCOCK_URL,
+            "skills/engineering/*",
+            exceptions=("gone",),
         )
 
         exit_code = borrow(pocock)
@@ -540,7 +544,7 @@ class TestLeavingSkillsOut:
             "matt-pocock",
             POCOCK_URL,
             "skills/engineering/*",
-            excluded=("tdd", "gone"),
+            exceptions=("tdd", "gone"),
         )
 
         borrow(pocock)
@@ -554,7 +558,7 @@ class TestLeavingSkillsOut:
         self, borrow: Borrowing, home: Path
     ) -> None:
         pocock = source(
-            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", excluded=("tdd",)
+            home, "matt-pocock", POCOCK_URL, "skills/engineering/*", exceptions=("tdd",)
         )
 
         borrow(pocock, dry_run=True)
@@ -570,7 +574,7 @@ class TestLeavingSkillsOut:
             POCOCK_URL,
             "skills/engineering/*",
             "skills/engineering/tdd",
-            excluded=("tdd",),
+            exceptions=("tdd",),
         )
 
         borrow(pocock)
@@ -586,7 +590,7 @@ class TestLeavingSkillsOut:
             "matt-pocock",
             POCOCK_URL,
             "skills/engineering/*",
-            excluded=("tdd", "triage"),
+            exceptions=("tdd", "triage"),
         )
 
         exit_code = borrow(pocock)
@@ -1121,7 +1125,7 @@ class TestRefusing:
         self, borrow: Borrowing, home: Path
     ) -> None:
         left_out = source(
-            home, "archify", ARCHIFY_URL, "archify", excluded=("archify",)
+            home, "archify", ARCHIFY_URL, "archify", exceptions=("archify",)
         )
         add_skill(borrow.skill("archify"))
 
