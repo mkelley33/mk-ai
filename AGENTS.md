@@ -50,6 +50,9 @@ Strictly follow PEP 8.
 - **Size:** Keep `SKILL.md` instructions focused and under 150 lines.
 - **Helper scripts:** Place helper Python scripts inside the skill's subfolder
   under `scripts/`.
+- **Repo-level tooling:** Place scripts that serve the repository as a whole,
+  not one skill, in the root `scripts/` folder, with their tests under
+  `tests/`.
 
 Expected layout:
 

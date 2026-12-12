@@ -11,6 +11,9 @@ dependencies = [
     "ruff>=0.17.7",
 ]
 
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+
 [tool.ruff]
 line-length = 88
 target-version = "py313"
