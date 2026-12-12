@@ -1,0 +1,79 @@
+# AGENTS.md
+
+Instructions for AI coding agents working in this repository.
+
+## Project overview
+
+This repository manages custom AI agents, reusable `SKILL.md` modules, and
+supporting Python automation scripts.
+
+- **Language:** Python 3.14+
+- **Package manager:** [uv](https://docs.astral.sh/uv/)
+
+## Commands
+
+Always use `uv` (`uv add`, `uv run`, `uv sync`). Never invoke `pip` or a global
+`python` directly.
+
+| Task                  | Command                     |
+| --------------------- | --------------------------- |
+| Run a script          | `uv run python <script.py>` |
+| Format code           | `uv run ruff format .`      |
+| Lint and sort imports | `uv run ruff check --fix .` |
+| Run tests             | `uv run pytest`             |
+
+## Python standards
+
+Strictly follow PEP 8.
+
+- **Formatting:** 4-space indentation, max line length of 88 characters.
+- **Naming:** `snake_case` for functions and variables, `PascalCase` for
+  classes, `UPPER_CASE` for constants.
+- **Type annotations:** Full PEP 484 type hints on all function signatures and
+  return values (e.g. `list[str]`, `str | None`).
+- **Modern idioms:**
+  - `pathlib.Path` instead of `os.path`
+  - f-strings for string formatting
+  - Context managers (`with`) for file and network I/O
+- **Docstrings:** Concise Google-style docstrings for all modules, classes, and
+  public functions.
+- **Error handling:** Catch specific exceptions; never use a bare `except:`.
+- **Secrets:** Never hardcode API keys or secrets. Load them via `os.environ`
+  or `.env`.
+
+## Agent and skill conventions
+
+- **Location:** Store reusable skills in
+  `.agents/skills/<skill-name>/SKILL.md`.
+- **Frontmatter:** Each `SKILL.md` starts with YAML frontmatter containing
+  `name` and a trigger-focused `description`.
+- **Size:** Keep `SKILL.md` instructions focused and under 150 lines.
+- **Helper scripts:** Place helper Python scripts inside the skill's subfolder
+  under `scripts/`.
+
+Expected layout:
+
+```text
+.agents/skills/<skill-name>/
+├── SKILL.md
+└── scripts/
+    └── <helper>.py
+```
+
+## Quality gate
+
+Before finishing any task, run all three and confirm they pass:
+
+```bash
+uv run ruff format .
+uv run ruff check .
+uv run pytest
+```
+
+## Boundaries
+
+Ask for approval before:
+
+- Adding new dependencies (`uv add`)
+- Deleting files
+- Running `git commit` or `git push`

@@ -36,11 +36,9 @@ prompts/scratch/
 # Dependencies & Build Output
 # ==========================
 # Python
+.venv/
 __pycache__/
 *.py[cod]
-.venv/
-venv/
-env/
 .pytest_cache/
 .ruff_cache/
 

@@ -7,6 +7,7 @@ prices them at current Anthropic API list rates, and compares to the plan cost.
 Prices live in PRICING below (USD per 1M tokens). Update from:
 https://platform.claude.com/docs/en/about-claude/pricing
 """
+
 from __future__ import annotations
 
 import argparse
@@ -21,13 +22,13 @@ from collections import defaultdict
 # (input, output, cache_write_5m, cache_read)
 # First match wins: legacy ids must precede their generic family key.
 PRICING = {
-    "fable":    (10.0, 50.0, 12.50, 1.00),
-    "mythos":   (10.0, 50.0, 12.50, 1.00),
+    "fable": (10.0, 50.0, 12.50, 1.00),
+    "mythos": (10.0, 50.0, 12.50, 1.00),
     "opus-4-1": (15.0, 75.0, 18.75, 1.50),  # deprecated pre-4.5 pricing
-    "opus":     (5.0,  25.0,  6.25, 0.50),  # Opus 4.5+
-    "sonnet":   (3.0,  15.0,  3.75, 0.30),
-    "haiku-3":  (0.8,   4.0,  1.00, 0.08),
-    "haiku":    (1.0,   5.0,  1.25, 0.10),
+    "opus": (5.0, 25.0, 6.25, 0.50),  # Opus 4.5+
+    "sonnet": (3.0, 15.0, 3.75, 0.30),
+    "haiku-3": (0.8, 4.0, 1.00, 0.08),
+    "haiku": (1.0, 5.0, 1.25, 0.10),
 }
 
 DEFAULT_PLAN_COST = 100.0  # Max 5x, USD/mo
@@ -53,7 +54,7 @@ def parse_ts(s: str):
 
 
 def window_bounds(window: str):
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     if window == "month":
         return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0), None
     if window == "last30":
@@ -65,8 +66,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--window", choices=["month", "last30", "all"], default="month")
     ap.add_argument("--plan-cost", type=float, default=DEFAULT_PLAN_COST)
-    ap.add_argument("--projects-dir",
-                    default=os.path.expanduser("~/.claude/projects"))
+    ap.add_argument("--projects-dir", default=os.path.expanduser("~/.claude/projects"))
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-color", action="store_true")
     args = ap.parse_args()
@@ -79,8 +79,7 @@ def main():
     seen = set()
     unpriced = set()
 
-    files = glob.glob(os.path.join(args.projects_dir, "**", "*.jsonl"),
-                      recursive=True)
+    files = glob.glob(os.path.join(args.projects_dir, "**", "*.jsonl"), recursive=True)
     for path in files:
         try:
             fh = open(path, encoding="utf-8")
@@ -141,26 +140,45 @@ def main():
     grand = [sum(tot[m][i] for m in tot) for i in range(4)]
 
     if args.json:
-        print(json.dumps({
-            "window": args.window,
-            "plan_cost": args.plan_cost,
-            "api_cost": round(total_cost, 2),
-            "tokens": {"input": grand[0], "output": grand[1],
-                       "cache_write": grand[2], "cache_read": grand[3]},
-            "by_model": {m: {"cost": round(cost_of(m, v), 2),
-                             "input": v[0], "output": v[1],
-                             "cache_write": v[2], "cache_read": v[3]}
-                         for m, v in tot.items()},
-            "unpriced_models": sorted(unpriced),
-        }, indent=2))
+        print(
+            json.dumps(
+                {
+                    "window": args.window,
+                    "plan_cost": args.plan_cost,
+                    "api_cost": round(total_cost, 2),
+                    "tokens": {
+                        "input": grand[0],
+                        "output": grand[1],
+                        "cache_write": grand[2],
+                        "cache_read": grand[3],
+                    },
+                    "by_model": {
+                        m: {
+                            "cost": round(cost_of(m, v), 2),
+                            "input": v[0],
+                            "output": v[1],
+                            "cache_write": v[2],
+                            "cache_read": v[3],
+                        }
+                        for m, v in tot.items()
+                    },
+                    "unpriced_models": sorted(unpriced),
+                },
+                indent=2,
+            )
+        )
         return
 
     use_color = sys.stdout.isatty() and not args.no_color
+
     def c(s, code):
         return f"\033[{code}m{s}\033[0m" if use_color else s
 
-    label = {"month": "current calendar month",
-             "last30": "last 30 days", "all": "all time"}[args.window]
+    label = {
+        "month": "current calendar month",
+        "last30": "last 30 days",
+        "all": "all time",
+    }[args.window]
 
     print()
     print(c(f"  Claude Code usage — {label}", "1;36"))
@@ -174,31 +192,40 @@ def main():
     print()
     print(c("  By model (API list price)", "1"))
     for m in sorted(tot, key=lambda k: -cost_of(k, tot[k])):
-        print(f"    {m:<28}{'$'+format(cost_of(m, tot[m]), ',.2f'):>14}")
+        print(f"    {m:<28}{'$' + format(cost_of(m, tot[m]), ',.2f'):>14}")
     print("  " + "-" * 52)
 
     api = total_cost
     plan = args.plan_cost
-    print(f"  {'API list-price cost':<28}{'$'+format(api, ',.2f'):>14}")
-    print(f"  {'Max subscription':<28}{'$'+format(plan, ',.2f'):>14}")
+    print(f"  {'API list-price cost':<28}{'$' + format(api, ',.2f'):>14}")
+    print(f"  {'Max subscription':<28}{'$' + format(plan, ',.2f'):>14}")
     print("  " + "-" * 52)
 
     if api >= plan:
         mult = api / plan if plan else float("inf")
-        verdict = (f"  Subscription WINS: API would cost "
-                   f"{c('$'+format(api, ',.2f'), '1;32')} — "
-                   f"{c(format(mult, '.1f')+'x', '1;32')} your ${plan:.0f} plan.")
+        verdict = (
+            f"  Subscription WINS: API would cost "
+            f"{c('$' + format(api, ',.2f'), '1;32')} — "
+            f"{c(format(mult, '.1f') + 'x', '1;32')} your ${plan:.0f} plan."
+        )
     else:
         frac = api / plan if plan else 0
-        verdict = (f"  Subscription underused: API would cost only "
-                   f"{c('$'+format(api, ',.2f'), '1;33')} "
-                   f"({frac*100:.0f}% of ${plan:.0f} break-even).")
+        verdict = (
+            f"  Subscription underused: API would cost only "
+            f"{c('$' + format(api, ',.2f'), '1;33')} "
+            f"({frac * 100:.0f}% of ${plan:.0f} break-even)."
+        )
     print(verdict)
     if unpriced:
         print(c(f"  note: unpriced model(s): {', '.join(sorted(unpriced))}", "2"))
     print()
-    print(c("  Estimate only: Claude Code logs, list prices, standard cache "
-            "multipliers.", "2"))
+    print(
+        c(
+            "  Estimate only: Claude Code logs, list prices, standard cache "
+            "multipliers.",
+            "2",
+        )
+    )
     print()
 
 
