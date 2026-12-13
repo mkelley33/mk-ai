@@ -1,4 +1,4 @@
-"""What borrowing needs from git: a checkout's origin, a clone, what it ignores.
+"""What borrowing needs from git: a clone, its origin and commit, what it ignores.
 
 ``Git`` is the interface borrowing depends on. ``SubprocessGit`` is the adapter
 that runs the real git; a test can stand another in its place.
@@ -28,8 +28,12 @@ class GitError(RuntimeError):
     """Git could not answer what it was asked."""
 
 
+class SwitchError(RuntimeError):
+    """A checkout could not be put at a commit."""
+
+
 class Git(Protocol):
-    """The three things borrowing needs from git."""
+    """The five things borrowing needs from git."""
 
     def origin_of(self, checkout: Path) -> str | None:
         """Return the repository ``checkout`` was cloned from, if it is a checkout.
@@ -45,12 +49,50 @@ class Git(Protocol):
             CloneError: If the repository could not be cloned.
         """
 
+    def commit_of(self, checkout: Path) -> str:
+        """Return the full hash of the commit ``checkout`` is at.
+
+        Raises:
+            GitError: If git could not be asked, or it is at no commit.
+        """
+
+    def switch_to(self, checkout: Path, commit: str) -> None:
+        """Put ``checkout`` at ``commit``, fetching it from the origin if need be.
+
+        Raises:
+            SwitchError: If the commit could not be fetched or checked out.
+        """
+
     def unignored(self, checkout: Path, paths: Sequence[str]) -> tuple[str, ...]:
         """List the ``paths`` inside ``checkout`` that git would not ignore.
 
         Raises:
             GitError: If git could not be asked.
         """
+
+
+def _answer(checkout: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run git in ``checkout`` and give what it said, whatever its exit status.
+
+    Raises:
+        GitError: If git cannot be run.
+    """
+    try:
+        return subprocess.run(
+            ["git", "-C", str(checkout), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as error:
+        raise GitError(f"git could not be run: {error}") from error
+
+
+def _failure(step: str, completed: subprocess.CompletedProcess[str]) -> str:
+    """Word a git command that failed: its exit status and what it complained of."""
+    return f"git {step} exited with status {completed.returncode}: " + (
+        completed.stderr.strip()
+    )
 
 
 class SubprocessGit:
@@ -126,6 +168,53 @@ class SubprocessGit:
             raise CloneError(f"git could not be run: {error}") from error
         if completed.returncode != 0:
             raise CloneError(f"git clone exited with status {completed.returncode}")
+
+    def commit_of(self, checkout: Path) -> str:
+        """Return the commit a checkout is at.
+
+        Args:
+            checkout: The root folder of the checkout to ask.
+
+        Returns:
+            The full hash of the commit checked out there.
+
+        Raises:
+            GitError: If git cannot be run, or no commit is checked out.
+        """
+        completed = _answer(checkout, "rev-parse", "--verify", "HEAD^{commit}")
+        if completed.returncode != 0:
+            raise GitError(f"{checkout} has no commit checked out")
+        return completed.stdout.strip()
+
+    def switch_to(self, checkout: Path, commit: str) -> None:
+        """Check a commit out, without moving any branch to it.
+
+        A commit the checkout lacks is fetched from its origin first. A clone
+        of one commit gets only that commit; a clone with its whole history
+        keeps it whole. Git itself refuses a switch that would overwrite a
+        change not yet committed, and every other such change is kept.
+
+        Args:
+            checkout: The root folder of the checkout to switch.
+            commit: The full hash of the commit to put it at.
+
+        Raises:
+            SwitchError: If git cannot be run, the origin does not have the
+                commit, or git refuses the switch. The checkout is then at
+                the commit it was at.
+        """
+        try:
+            if _answer(checkout, "cat-file", "-e", f"{commit}^{{commit}}").returncode:
+                shallow = _answer(checkout, "rev-parse", "--is-shallow-repository")
+                depth = ("--depth=1",) if shallow.stdout.strip() == "true" else ()
+                fetched = _answer(checkout, "fetch", *depth, ORIGIN, commit)
+                if fetched.returncode != 0:
+                    raise SwitchError(_failure("fetch", fetched))
+            switched = _answer(checkout, "switch", "--detach", commit)
+        except GitError as error:
+            raise SwitchError(str(error)) from error
+        if switched.returncode != 0:
+            raise SwitchError(_failure("switch", switched))
 
     def unignored(self, checkout: Path, paths: Sequence[str]) -> tuple[str, ...]:
         """List the paths that git would not ignore, by every rule it knows.

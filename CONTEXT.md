@@ -56,6 +56,11 @@ A repository owned by someone else that this repository takes **third-party
 skills** from.
 _Avoid_: Upstream, vendor, dependency
 
+**Pinned commit**:
+The one commit of a **skill source** that its entry names, which **borrowing**
+puts the skill source's **checkout** at before it reads any skill from it.
+_Avoid_: Lock, version, ref
+
 **Borrowing**:
 Making the **third-party skills** of a **skill source** appear among this
 repository's skills without copying them. It is the opposite direction to

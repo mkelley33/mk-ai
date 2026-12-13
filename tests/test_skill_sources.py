@@ -14,6 +14,7 @@ from skill_sources import (
 )
 
 ARCHIFY_URL = "git@example.com:someone/archify.git"
+ARCHIFY_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 @pytest.fixture
@@ -32,6 +33,7 @@ class TestParsingTheManifest:
             "description": "Diagrams",
             "repository": ARCHIFY_URL,
             "branch": "main",
+            "commit": ARCHIFY_COMMIT,
             "checkout": "~/foss/archify-skills",
             "skills": ["archify"],
         } | changes
@@ -44,6 +46,7 @@ class TestParsingTheManifest:
                 name="archify",
                 repository=ARCHIFY_URL,
                 branch="main",
+                commit=ARCHIFY_COMMIT,
                 checkout=home / "foss" / "archify-skills",
                 skills=(
                     SkillsEntry(
@@ -130,6 +133,11 @@ class TestParsingTheManifest:
             ({"name": ""}, "'name' must be a non-empty string"),
             ({"repository": 7}, "'repository' must be a non-empty string"),
             ({"branch": None}, "'branch' must be a non-empty string"),
+            ({"commit": 7}, "'commit' must be a full 40-character commit hash"),
+            ({"commit": "main"}, "'commit' must be a full 40-character commit hash"),
+            ({"commit": "0123456"}, "'commit' must be a full 40-character commit"),
+            ({"commit": "A" * 40}, "'commit' must be a full 40-character commit hash"),
+            ({"commit": "0" * 41}, "'commit' must be a full 40-character commit hash"),
             ({"description": 7}, "'description' must be a string"),
             ({"checkout": "foss/archify"}, "'checkout' must be an absolute path"),
             ({"skills": []}, "'skills' must be a non-empty list"),
@@ -157,6 +165,13 @@ class TestParsingTheManifest:
         del entry["repository"]
 
         with pytest.raises(ManifestError, match="'repository' must be a non-empty"):
+            parse_manifest(json.dumps([entry]), home)
+
+    def test_entry_without_a_commit_is_rejected(self, home: Path) -> None:
+        entry = self.entry()
+        del entry["commit"]
+
+        with pytest.raises(ManifestError, match="'commit' must be a full 40-char"):
             parse_manifest(json.dumps([entry]), home)
 
     def test_error_names_the_entry(self, home: Path) -> None:

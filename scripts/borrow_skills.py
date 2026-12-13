@@ -1,17 +1,18 @@
 """Borrow third-party skills: clone their skill sources and link them in.
 
 Borrowing reads the skill sources listed in ``scripts/third-party-skills.json``,
-clones each one this machine does not have yet, and makes its skills appear in
-this checkout's skills folder as symbolic links that git ignores. Nothing is
-copied, and a checkout that already exists is never pulled or changed.
+clones each one this machine does not have yet, puts each checkout at the commit
+its entry pins, and makes its skills appear in this checkout's skills folder as
+symbolic links that git ignores. Nothing is copied. A checkout that is already
+at its pinned commit is left exactly as it is, and none is ever pulled.
 
 Run it from the primary checkout, never from a linked worktree:
 
     uv run python scripts/borrow_skills.py [--dry-run] [--home PATH]
 
-Borrowing only ever clones and creates links: if anything already occupies a
-checkout's folder or a link's path it reports every conflict on the error
-stream, creates no link, and exits with status 1.
+Borrowing never replaces anything: if anything already occupies a checkout's
+folder or a link's path it reports every conflict on the error stream, clones
+and switches nothing, creates no link, and exits with status 1.
 """
 
 import argparse

@@ -19,3 +19,14 @@ def run_git(folder: Path, *arguments: str) -> None:
         capture_output=True,
         env=environment,
     )
+
+
+def commit_at(folder: Path, revision: str = "HEAD") -> str:
+    """Return the full hash of the commit ``revision`` names in ``folder``."""
+    answered = subprocess.run(
+        ["git", "-C", str(folder), "rev-parse", "--verify", f"{revision}^{{commit}}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return answered.stdout.strip()
