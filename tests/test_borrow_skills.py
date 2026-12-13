@@ -549,13 +549,29 @@ class TestIgnoring:
     def test_rule_that_stops_ignoring_a_link_stops_the_run_before_any_link(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
-        borrow.ignore_file().write_text("!.agents/skills/archify\n")
+        borrow.ignore_file().write_text(
+            "# Locally symlinked third-party skills\n"
+            ".agents/skills/tdd\n"
+            "\n"
+            "!.agents/skills/archify\n"
+        )
 
         exit_code = borrow(archify)
 
         assert exit_code == 1
         assert borrow.borrowed() == []
         assert any("!.agents/skills/archify" in line for line in borrow.lines)
+
+    def test_rule_above_where_a_link_gets_ignored_does_not_stop_the_run(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.ignore_file().write_text("!.agents/skills/archify\n")
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["archify"]
+        assert borrow.ignore_file().read_text().endswith(".agents/skills/archify\n")
 
     def test_dry_run_reports_an_ignore_file_that_cannot_be_read(
         self, borrow: Borrowing, archify: SkillSource

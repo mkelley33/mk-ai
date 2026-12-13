@@ -186,10 +186,24 @@ class TestIgnoreFile:
     def test_asking_what_is_missing_refuses_a_pattern_a_line_stops_ignoring(
         self, ignore_file: IgnoreFile
     ) -> None:
-        ignore_file.path.write_text("!.agents/skills/tdd\n")
+        ignore_file.path.write_text(
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n\n!.agents/skills/tdd\n"
+        )
 
         with pytest.raises(IgnoreFileError, match="!.agents/skills/tdd"):
             ignore_file.missing([".agents/skills/tdd"])
+
+    def test_pattern_added_below_a_line_that_stops_ignoring_it_is_not_refused(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text("!.agents/skills/tdd\n")
+
+        assert ignore_file.missing([".agents/skills/tdd"]) == (".agents/skills/tdd",)
+        ignore_file.add([".agents/skills/tdd"])
+
+        text = ignore_file.path.read_text()
+        assert text.startswith("!.agents/skills/tdd\n")
+        assert text.endswith("\n.agents/skills/tdd\n")
 
     def test_pattern_ignored_again_after_a_line_stopped_ignoring_it_is_present(
         self, ignore_file: IgnoreFile

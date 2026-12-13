@@ -44,8 +44,8 @@ def _missing_patterns(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
 def _no_longer_ignored(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
     """List the patterns that a later ``!`` line of the text stops ignoring.
 
-    The last line about a path decides, as in git, so adding such a pattern
-    to the block of borrowed skills might not ignore anything.
+    The last line about a path decides, as in git, so a pattern that sits
+    above such a line ignores nothing.
     """
     last = {rule: index for index, rule in enumerate(_rules(text))}
     return tuple(
@@ -139,14 +139,20 @@ class IgnoreFile:
             ) from error
 
     def _missing_from(self, text: str, patterns: Sequence[str]) -> tuple[str, ...]:
-        """List the patterns ``text`` lacks, refusing any it stops ignoring."""
-        unignored = _no_longer_ignored(text, patterns)
+        """List the patterns ``text`` lacks, refusing any it would stop ignoring.
+
+        What counts is the text as it would be once the missing patterns are
+        added: a ``!`` line above where a pattern goes does no harm, and one
+        below it takes the pattern back out.
+        """
+        missing = _missing_patterns(text, patterns)
+        unignored = _no_longer_ignored(_ignore_text_with(text, missing), patterns)
         if unignored:
             lines = ", ".join(f"{NEGATION}{pattern}" for pattern in unignored)
             raise IgnoreFileError(
                 f"{self.path} stops ignoring what would be linked, with: {lines}"
             )
-        return _missing_patterns(text, patterns)
+        return missing
 
     def missing(self, patterns: Sequence[str]) -> tuple[str, ...]:
         """List the patterns the file does not hold yet, without changing it.
