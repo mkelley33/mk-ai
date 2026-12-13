@@ -66,23 +66,8 @@ class SubprocessGit:
             return None
         # `git remote get-url` would answer with the URL as a `url.*.insteadOf`
         # rule rewrites it, which is not the URL a manifest names.
-        try:
-            completed = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(checkout),
-                    "config",
-                    "--local",
-                    "--get",
-                    f"remote.{ORIGIN}.url",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        except OSError as error:
-            raise GitError(f"git could not be run: {error}") from error
+        setting = f"remote.{ORIGIN}.url"
+        completed = _answer(checkout, "config", "--local", "--get", setting)
         if completed.returncode != 0:
             return None
         return completed.stdout.strip() or None
