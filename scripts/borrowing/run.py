@@ -3,40 +3,29 @@
 A run is decided before any checkout is cloned or switched to its pinned commit,
 and again afterwards, so that whatever is in the way stops it as early as it
 can be seen. However a run ends, it ends as a result: the lines to report and
-an exit code.
+an exit code, which ``endings`` words.
 """
 
 from collections.abc import Sequence
 from pathlib import Path
 
 from borrowing.checkout_readying import Surroundings, elapsed, ready_checkouts
+from borrowing.endings import (
+    CLONES_ARE_KEPT,
+    DONE_SO_FAR_IS_KEPT,
+    SWITCHES_ARE_KEPT,
+    could_not_ask_git,
+    ending,
+    stopped_result,
+)
 from borrowing.git_checkouts import CloneError, GitError, SwitchError
-from borrowing.ignore_file import IGNORE_FILE, IgnoreFileError
+from borrowing.ignore_file import IgnoreFileError
 from borrowing.plan import Borrowing, cannot_be_ignored, plan_borrowing
 from borrowing.skill_offers import UnsearchableError
 from borrowing.skill_sources import SkillSource
 from borrowing.source_checkouts import inspect_checkouts
 from shared.link_plans import LinkError
-from shared.result import EXIT_OK, EXIT_REFUSED, Result
-
-LINK_AGENT_FILES_COMMAND = "uv run python scripts/mk_ai.py link"
-CLONES_ARE_KEPT = (
-    "Nothing was linked. Checkouts already cloned are kept, so fix the problem "
-    "and run it again."
-)
-SWITCHES_ARE_KEPT = (
-    "Nothing was linked. Checkouts already cloned or switched are kept, so fix "
-    "the problem and run it again."
-)
-DONE_SO_FAR_IS_KEPT = (
-    f"What was already cloned, added to {IGNORE_FILE}, and linked is kept, so "
-    "fix the problem and run it again."
-)
-
-
-def _could_not_ask_git(error: GitError) -> str:
-    """Word the refusal of a run that git gave no answer to."""
-    return f"Nothing was linked, because git could not answer: {error}"
+from shared.result import EXIT_OK, Result
 
 
 class _InTheWayError(RuntimeError):
@@ -50,41 +39,6 @@ class _InTheWayError(RuntimeError):
         """Keep the lines that say what is in the way."""
         super().__init__("\n".join(lines))
         self.lines = lines
-
-
-def _count(number: int, noun: str) -> str:
-    """Format a count with its noun, plural unless there is exactly one."""
-    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
-
-
-def _ending(
-    borrowing: Borrowing, source_count: int, took: str, *, dry_run: bool
-) -> tuple[str, ...]:
-    """Word the last lines of a run that went through: its summary."""
-    if dry_run:
-        return (f"Dry run finished in {took}: nothing was changed.",)
-    return (
-        f"Borrowed {_count(len(borrowing.link_plan.links), 'skill')} from "
-        f"{_count(source_count, 'skill source')} in {took}.",
-        f"Run `{LINK_AGENT_FILES_COMMAND}` to link them into your agent homes.",
-    )
-
-
-def stopped_result(
-    lines: tuple[str, ...], surroundings: Surroundings, started: float
-) -> Result:
-    """End a run that was stopped: the lines that say why, then how long it took.
-
-    Args:
-        lines: The lines that say why the run was stopped.
-        surroundings: The clock that says how long the run took.
-        started: The time the run started, as that clock gave it.
-
-    Returns:
-        Exit code 1 with ``lines`` and a last line giving the elapsed time.
-    """
-    took = elapsed(surroundings.clock() - started)
-    return Result(EXIT_REFUSED, (*lines, f"Stopped after {took}."))
 
 
 def _carry_through(
@@ -194,11 +148,12 @@ def borrow_skills(
     except IgnoreFileError as error:
         stopped = (cannot_be_ignored(error),)
     except GitError as error:
-        stopped = (_could_not_ask_git(error),)
+        stopped = (could_not_ask_git(error),)
     except (UnsearchableError, LinkError) as error:
         stopped = (f"Stopped: {error}", DONE_SO_FAR_IS_KEPT)
     else:
         took = elapsed(surroundings.clock() - started)
-        ending = _ending(borrowing, len(sources), took, dry_run=dry_run)
-        return Result(EXIT_OK, (*borrowing.lines(dry_run=dry_run), *ending))
+        skill_count = len(borrowing.link_plan.links)
+        summary = ending(skill_count, len(sources), took, dry_run=dry_run)
+        return Result(EXIT_OK, (*borrowing.lines(dry_run=dry_run), *summary))
     return stopped_result(stopped, surroundings, started)
