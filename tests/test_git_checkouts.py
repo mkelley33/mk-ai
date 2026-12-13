@@ -92,6 +92,18 @@ class TestSubprocessGit:
 
         assert git.origin_of(checkout) == repository
 
+    def test_origin_is_found_when_the_persons_git_names_remotes_otherwise(
+        self, repository: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings = tmp_path / "gitconfig"
+        settings.write_text("[clone]\n\tdefaultRemoteName = upstream\n")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+        checkout = tmp_path / "checkout"
+
+        SubprocessGit().clone(repository, "main", checkout)
+
+        assert SubprocessGit().origin_of(checkout) == repository
+
     def test_folder_inside_a_checkout_has_no_origin_of_its_own(
         self, repository: str, tmp_path: Path
     ) -> None:

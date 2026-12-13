@@ -10,6 +10,10 @@ from typing import Protocol
 
 from checkout import GIT_ENTRY
 
+# The name a clone gives the repository it came from, whatever the person's
+# own git settings would call it, so that the clone can be recognised later.
+ORIGIN = "origin"
+
 
 class CloneError(RuntimeError):
     """A repository could not be cloned."""
@@ -56,7 +60,7 @@ class SubprocessGit:
                 "config",
                 "--local",
                 "--get",
-                "remote.origin.url",
+                f"remote.{ORIGIN}.url",
             ],
             capture_output=True,
             text=True,
@@ -84,6 +88,7 @@ class SubprocessGit:
             "clone",
             "--progress",
             "--depth=1",
+            f"--origin={ORIGIN}",
             f"--branch={branch}",
             "--",
             repository,
