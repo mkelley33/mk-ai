@@ -23,10 +23,10 @@ from pathlib import Path
 
 from borrowing_run import borrow_skills, stopped_result
 from checkout import DEFAULT_CHECKOUT, worktree_refusal
-from git_checkouts import SubprocessGit
 from result import Result, print_result
 from skill_sources import MANIFEST, ManifestError, parse_manifest
 from source_checkouts import Surroundings
+from subprocess_git import SubprocessGit
 
 
 def run(
