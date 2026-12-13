@@ -10,13 +10,14 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from borrowing_plan import Borrowing, cannot_be_ignored, plan_borrowing
+from checkout_readying import Surroundings, elapsed, ready_checkouts
 from git_checkouts import CloneError, GitError, SwitchError
 from ignore_file import IGNORE_FILE, IgnoreFileError
 from links import LinkError
 from result import EXIT_OK, EXIT_REFUSED, Result
 from skill_offers import UnsearchableError
 from skill_sources import SkillSource
-from source_checkouts import Surroundings, elapsed, inspect_checkouts, ready_checkouts
+from source_checkouts import inspect_checkouts
 
 LINK_AGENT_FILES_COMMAND = "uv run python scripts/link_agent_files.py"
 CLONES_ARE_KEPT = (
