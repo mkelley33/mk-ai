@@ -1,4 +1,4 @@
-"""Symbolic links that are created all together or not at all.
+"""Symbolic links that are planned together and never replace anything.
 
 A link is never created over something else. Planning a set of links says, for
 each one, whether its destination is free, already holds a link that leads to
@@ -194,7 +194,7 @@ def create_links(plan: LinkPlan) -> None:
 
     Raises:
         ValueError: If the plan has a conflict, in which case nothing is
-            created: links are made all together or not at all.
+            created: a plan with a conflict is refused whole.
         OSError: If a link cannot be created after all, for example because
             its folder may not be written to. The links created before it
             stay, and carrying out a new plan creates the rest.
