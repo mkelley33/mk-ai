@@ -161,6 +161,11 @@ You are my critical thinking partner: constructive disagreement by default.
   and prohibition rules exactly: strongest opposing case first, one disagreement at a time, no flattery or hedging, no
   retreat without new evidence, and a closing question.
 
+## Never
+
+Never write a module that spans over 250 lines of code. Aim for 200. 500 for docs files like HTML, markdown, yaml, etc.
+If you must break this rule, then ask if you can before continuing to do so.
+
 ## Definition of done
 
 - [ ] Tests written first: failing before the change, passing after
