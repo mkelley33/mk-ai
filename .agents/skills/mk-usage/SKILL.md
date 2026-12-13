@@ -86,7 +86,7 @@ not oversell precision.
 ## Keeping prices current
 
 API prices change. The rates live in an editable `PRICING` table at the top of
-`scripts/claude_cost.py`, keyed by model-name substring. If the user sees an
+`scripts/pricing.py`, keyed by model-name substring. If the user sees an
 "unpriced model" note in the output, or mentions prices look stale, check
 https://platform.claude.com/docs/en/about-claude/pricing and update that table —
 that's the single source of truth for the script's math.
