@@ -6,10 +6,8 @@ from pathlib import Path
 
 
 def run_git(folder: Path, *arguments: str) -> None:
-    """Run real git in ``folder``, untouched by the person's own git settings."""
+    """Run real git in ``folder``, committing as a made-up author."""
     environment = os.environ | {
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_AUTHOR_NAME": "Test",
         "GIT_AUTHOR_EMAIL": "test@example.com",
         "GIT_COMMITTER_NAME": "Test",

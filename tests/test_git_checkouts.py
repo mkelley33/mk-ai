@@ -1,11 +1,29 @@
 """Tests for the adapter that runs the real git."""
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 from git_checkouts import CloneError, SubprocessGit
 from local_git import run_git
+
+
+def test_real_git_runs_without_the_persons_own_settings() -> None:
+    listed = subprocess.run(
+        ["git", "config", "--global", "--list"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert listed.stdout == ""
+
+
+def test_real_git_reads_no_ignore_file_of_the_persons_own() -> None:
+    config_home = Path(os.environ["XDG_CONFIG_HOME"])
+
+    assert not (config_home / "git").exists()
 
 
 class TestSubprocessGit:
