@@ -25,7 +25,10 @@
     "commit": "c6a1d764ee9eb0308ee099e17c04e566c76128b9",
     "checkout": "~/projects/foss/pstack-skills",
     "skills": ["pstack/skills/*"],
-    "except": ["tdd"]
+    "rename": {
+      "tdd": "tdd-pstack",
+      "teach": "teach-pstack"
+    }
   },
   {
     "name": "caveman",
