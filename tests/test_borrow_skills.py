@@ -1039,6 +1039,24 @@ class TestStoppingPartWay:
         with pytest.raises(BrokenPipeError):
             borrow_skills(borrow.checkout, [archify], surroundings, dry_run=False)
 
+    def test_refused_run_ends_with_how_long_it_took(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        archify.checkout.mkdir(parents=True)
+
+        borrow(archify)
+
+        assert borrow.lines[-1] == "Stopped after 0.0s."
+
+    def test_run_stopped_by_a_failed_clone_ends_with_how_long_it_took(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        gone = source(home, "gone", "git@example.com:nobody/gone.git", "skill")
+
+        borrow(gone)
+
+        assert borrow.lines[-1] == "Stopped after 2.0s."
+
 
 class TestDryRun:
     """Previewing a run."""
@@ -1178,6 +1196,56 @@ class TestRunningFromTheManifest:
 
         assert exit_code == 1
         assert any(str(checkout) in line for line in self.lines)
+
+    def test_run_refused_from_a_linked_worktree_ends_with_how_long_it_took(
+        self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
+    ) -> None:
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        git_dir = checkout / ".git" / "worktrees" / "feature"
+        (worktree / ".git").write_text(f"gitdir: {git_dir}\n")
+
+        self.borrow_from(worktree, home, self.manifest(tmp_path, "[]"), git)
+
+        assert self.lines[-1] == "Stopped after 0.0s."
+
+    @pytest.mark.parametrize("text", [None, "not json", "\xff"])
+    def test_run_refused_over_its_manifest_ends_with_how_long_it_took(
+        self,
+        checkout: Path,
+        home: Path,
+        git: FakeGit,
+        tmp_path: Path,
+        text: str | None,
+    ) -> None:
+        manifest = tmp_path / "third-party-skills.json"
+        if text is not None:
+            manifest.write_bytes(text.encode("latin-1"))
+
+        exit_code = self.borrow_from(checkout, home, manifest, git)
+
+        assert exit_code == 1
+        assert self.lines[-1] == "Stopped after 0.0s."
+
+    def test_run_refused_over_a_conflict_says_once_how_long_it_took(
+        self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
+    ) -> None:
+        (checkout / ".agents" / "skills" / "archify").mkdir()
+        entry = {
+            "name": "archify",
+            "repository": ARCHIFY_URL,
+            "branch": "main",
+            "checkout": "~/foss/archify-skills",
+            "skills": ["archify"],
+        }
+        manifest = self.manifest(tmp_path, json.dumps([entry]))
+
+        exit_code = self.borrow_from(checkout, home, manifest, git)
+
+        assert exit_code == 1
+        assert [line for line in self.lines if line.startswith("Stopped after")] == [
+            "Stopped after 0.0s."
+        ]
 
     def test_missing_manifest_is_reported(
         self, checkout: Path, home: Path, git: FakeGit, tmp_path: Path
@@ -1343,3 +1411,4 @@ class TestCommandLine:
         captured = capsys.readouterr()
         assert exit_code == 1
         assert "alpha could not be created" in captured.err
+        assert "Stopped after" in captured.err

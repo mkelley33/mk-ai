@@ -519,6 +519,14 @@ def _ending(
     )
 
 
+def _stopped(
+    lines: tuple[str, ...], surroundings: Surroundings, started: float
+) -> Result:
+    """End a run that was stopped: the lines that say why, then how long it took."""
+    took = _elapsed(surroundings.clock() - started)
+    return Result(EXIT_REFUSED, (*lines, f"Stopped after {took}."))
+
+
 def _carry_through(
     checkout: Path,
     sources: Sequence[SkillSource],
@@ -594,7 +602,7 @@ def borrow_skills(
     Returns:
         Exit code 0 with one line per link, exception, and ignore pattern and
         a summary, when every skill is linked and ignored. Exit code 1 with
-        the lines that say why, when it was stopped:
+        the lines that say why and how long the run took, when it was stopped:
         by a conflict, a missing skill, a failed clone, a link that cannot be
         kept out of git, git giving no answer, a skill source's checkout that
         could not be searched, or a link that could not be created. A run
@@ -619,7 +627,7 @@ def borrow_skills(
         took = _elapsed(surroundings.clock() - started)
         ending = _ending(borrowing, len(sources), took, dry_run=dry_run)
         return Result(EXIT_OK, (*borrowing.lines(dry_run=dry_run), *ending))
-    return Result(EXIT_REFUSED, stopped)
+    return _stopped(stopped, surroundings, started)
 
 
 def run(
@@ -644,26 +652,28 @@ def run(
         The exit code and the lines to report, as ``borrow_skills`` describes.
         Running from a linked worktree is refused, because the links would be
         created where no agent home looks and would vanish with the worktree.
-        A manifest that cannot be read or used is refused too.
+        A manifest that cannot be read or used is refused too. Like every run
+        that is stopped, these end with how long the run took.
     """
+    started = surroundings.clock()
     wrong_checkout = worktree_refusal(checkout)
     if wrong_checkout:
-        return Result(EXIT_REFUSED, wrong_checkout)
+        return _stopped(wrong_checkout, surroundings, started)
     try:
         text = manifest.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         unreadable = (
             f"Cannot read the skill sources in {manifest}: it is not UTF-8 text"
         )
-        return Result(EXIT_REFUSED, (unreadable,))
+        return _stopped((unreadable,), surroundings, started)
     except OSError as error:
         unreadable = f"Cannot read the skill sources in {manifest}: {error}"
-        return Result(EXIT_REFUSED, (unreadable,))
+        return _stopped((unreadable,), surroundings, started)
     try:
         sources = parse_manifest(text, home)
     except ManifestError as error:
         unusable = f"Cannot use the skill sources in {manifest}: {error}"
-        return Result(EXIT_REFUSED, (unusable,))
+        return _stopped((unusable,), surroundings, started)
     return borrow_skills(checkout, sources, surroundings, dry_run=dry_run)
 
 
