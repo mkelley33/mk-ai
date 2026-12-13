@@ -129,9 +129,10 @@ It works through the skill sources in order, numbering each one as a step:
    on your machine would be broken for anyone else. It does this before it
    creates the links, and keeps every line the file already has.
 
-It ends with the total elapsed time. Borrowed skills reach `~/.agents/skills`
-at once; run `scripts/link_agent_files.py` again so Claude gets a link for each
-one too.
+Its last lines give the number of skills borrowed, the total elapsed time, and
+the command for the next step; a dry run ends with the elapsed time alone.
+Borrowed skills reach `~/.agents/skills` at once; run
+`scripts/link_agent_files.py` again so Claude gets a link for each one too.
 
 Running it again is safe: what is already cloned, linked, and ignored is left
 alone and reported as such.
