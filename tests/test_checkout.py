@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from checkout import skill_names, skills_folder
+from shared.checkout import skill_names, skills_folder
 
 
 def test_skills_are_kept_in_one_folder_of_a_checkout(tmp_path: Path) -> None:

@@ -9,17 +9,17 @@ an exit code.
 from collections.abc import Sequence
 from pathlib import Path
 
-from borrowing_plan import Borrowing, cannot_be_ignored, plan_borrowing
-from checkout_readying import Surroundings, elapsed, ready_checkouts
-from git_checkouts import CloneError, GitError, SwitchError
-from ignore_file import IGNORE_FILE, IgnoreFileError
-from links import LinkError
-from result import EXIT_OK, EXIT_REFUSED, Result
-from skill_offers import UnsearchableError
-from skill_sources import SkillSource
-from source_checkouts import inspect_checkouts
+from borrowing.checkout_readying import Surroundings, elapsed, ready_checkouts
+from borrowing.git_checkouts import CloneError, GitError, SwitchError
+from borrowing.ignore_file import IGNORE_FILE, IgnoreFileError
+from borrowing.plan import Borrowing, cannot_be_ignored, plan_borrowing
+from borrowing.skill_offers import UnsearchableError
+from borrowing.skill_sources import SkillSource
+from borrowing.source_checkouts import inspect_checkouts
+from shared.links import LinkError
+from shared.result import EXIT_OK, EXIT_REFUSED, Result
 
-LINK_AGENT_FILES_COMMAND = "uv run python scripts/link_agent_files.py"
+LINK_AGENT_FILES_COMMAND = "uv run python scripts/mk_ai.py link"
 CLONES_ARE_KEPT = (
     "Nothing was linked. Checkouts already cloned are kept, so fix the problem "
     "and run it again."

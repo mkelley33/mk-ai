@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from result import CONFLICT_LABEL, refusal
+from shared.result import CONFLICT_LABEL, refusal
 
 REFUSAL_HEADING = "Nothing was linked. Move these out of the way and run it again:"
 

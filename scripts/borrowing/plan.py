@@ -9,13 +9,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from checkout import skills_folder
-from git_checkouts import Git
-from ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
-from links import Link, LinkPlan, create_links, plan_links
-from result import MISSING_LABEL, refusal
-from skill_offers import Offer, offer_of
-from skill_sources import SkillSource
+from borrowing.git_checkouts import Git
+from borrowing.ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
+from borrowing.skill_offers import Offer, offer_of
+from borrowing.skill_sources import SkillSource
+from shared.checkout import skills_folder
+from shared.links import Link, LinkPlan, create_links, plan_links
+from shared.result import MISSING_LABEL, refusal
 
 
 def _skill_links(checkout: Path, folders: Sequence[Path]) -> tuple[Link, ...]:

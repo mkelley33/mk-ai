@@ -5,14 +5,14 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from checkout import DEFAULT_CHECKOUT
-from skill_sources import (
+from borrowing.skill_sources import (
     MANIFEST,
     ManifestError,
     SkillsEntry,
     SkillSource,
     parse_manifest,
 )
+from shared.checkout import DEFAULT_CHECKOUT
 
 ARCHIFY_URL = "git@example.com:someone/archify.git"
 ARCHIFY_COMMIT = "0123456789abcdef0123456789abcdef01234567"

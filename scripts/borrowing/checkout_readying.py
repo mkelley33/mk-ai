@@ -8,9 +8,9 @@ reported step each, through the surroundings a run is handed.
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from git_checkouts import CloneError, Git, SwitchError
-from skill_sources import SkillSource
-from source_checkouts import UnblockedSource
+from borrowing.git_checkouts import CloneError, Git, SwitchError
+from borrowing.skill_sources import SkillSource
+from borrowing.source_checkouts import UnblockedSource
 
 type Clock = Callable[[], float]
 type Report = Callable[[str], None]

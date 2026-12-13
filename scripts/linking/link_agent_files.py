@@ -6,29 +6,19 @@ agent tools read them straight from the repository. Unlinking removes them.
 
 Run it from the primary checkout, never from a linked worktree:
 
-    uv run python scripts/link_agent_files.py [--dry-run] [--unlink] [--home PATH]
+    uv run python scripts/mk_ai.py link [--dry-run] [--unlink] [--home PATH]
 
 Linking only ever creates links: if anything already occupies a destination it
 creates nothing, reports every conflict, and exits with status 1.
 """
 
-import argparse
 import os
-import sys
-from collections.abc import Sequence
 from pathlib import Path
 
-from agent_homes import desired_links, stale_skill_links
-from checkout import DEFAULT_CHECKOUT, worktree_refusal
-from links import Blocked, LinkError, create_links, inspect_link, plan_links
-from result import (
-    EXIT_OK,
-    EXIT_REFUSED,
-    MISSING_LABEL,
-    Result,
-    print_result,
-    refusal,
-)
+from linking.agent_homes import desired_links, stale_skill_links
+from shared.checkout import worktree_refusal
+from shared.links import Blocked, LinkError, create_links, inspect_link, plan_links
+from shared.result import EXIT_OK, EXIT_REFUSED, MISSING_LABEL, Result, refusal
 
 LINKS_SO_FAR_ARE_KEPT = (
     "The links created before it are kept, so fix the problem and run it again."
@@ -134,7 +124,7 @@ def run(
     """Link or unlink the agent files of ``checkout`` under ``home``.
 
     Args:
-        checkout: The root folder of the checkout the script belongs to.
+        checkout: The root folder of the checkout the command is run from.
         home: The person's home folder.
         unlink: Remove the links instead of creating them.
         dry_run: Report what would change without changing anything.
@@ -150,56 +140,3 @@ def run(
     if unlink:
         return unlink_agent_files(checkout, home, dry_run=dry_run)
     return link_agent_files(checkout, home, dry_run=dry_run)
-
-
-def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
-    """Parse the command-line options."""
-    parser = argparse.ArgumentParser(
-        description="Link this repository's agent files into your agent homes."
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="show what would change without changing anything",
-    )
-    parser.add_argument(
-        "--unlink",
-        action="store_true",
-        help="remove the links, and dangling Claude skill links of the same form",
-    )
-    parser.add_argument(
-        "--home",
-        type=Path,
-        default=None,
-        metavar="PATH",
-        help="use PATH as the home folder (default: your own home folder)",
-    )
-    return parser.parse_args(argv)
-
-
-def main(
-    argv: Sequence[str] | None = None, *, checkout: Path = DEFAULT_CHECKOUT
-) -> int:
-    """Run the script from the command line.
-
-    Args:
-        argv: The command-line arguments, or ``None`` to read ``sys.argv``.
-        checkout: The checkout to link from; the one holding this script.
-
-    Returns:
-        The process exit code: 0 on success, 1 when the run was refused.
-    """
-    arguments = _parse_arguments(argv)
-    home = Path.home() if arguments.home is None else arguments.home
-    return print_result(
-        run(
-            checkout,
-            home.expanduser().absolute(),
-            unlink=arguments.unlink,
-            dry_run=arguments.dry_run,
-        )
-    )
-
-
-if __name__ == "__main__":
-    sys.exit(main())

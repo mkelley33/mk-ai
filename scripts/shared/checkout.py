@@ -1,13 +1,14 @@
 """The layout of a checkout of this repository, and which checkout is primary.
 
-The scripts that link files out of a checkout or into it share these names, so
+The commands that link files out of a checkout or into it share these names, so
 that where the skills live, what makes a folder a skill or a disabled skill,
 and which checkout is the primary one are each said in one place.
 """
 
 from pathlib import Path
 
-DEFAULT_CHECKOUT = Path(__file__).resolve().parents[1]
+# The checkout this file is in: above its package and the scripts folder.
+DEFAULT_CHECKOUT = Path(__file__).resolve().parents[2]
 
 SHARED_HOME = ".agents"
 SKILLS_FOLDER = "skills"
@@ -45,13 +46,13 @@ def primary_checkout_for(checkout: Path) -> Path | None:
 
 
 def worktree_refusal(checkout: Path) -> tuple[str, ...]:
-    """Say why a script will not run from ``checkout``, if it must not.
+    """Say why a command will not run from ``checkout``, if it must not.
 
     A link into a linked worktree breaks once the worktree is removed, and a
     link created inside one is where no agent home looks.
 
     Args:
-        checkout: The root folder of the checkout the script belongs to.
+        checkout: The root folder of the checkout the command is run from.
 
     Returns:
         The lines to report, or none when ``checkout`` is a primary checkout.

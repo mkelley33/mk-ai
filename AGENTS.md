@@ -50,9 +50,12 @@ Strictly follow PEP 8.
 - **Size:** Keep `SKILL.md` instructions focused and under 150 lines.
 - **Helper scripts:** Place helper Python scripts inside the skill's subfolder
   under `scripts/`.
-- **Repo-level tooling:** Place scripts that serve the repository as a whole,
-  not one skill, in the root `scripts/` folder, with their tests under
-  `tests/`.
+- **Repo-level tooling:** Place tooling that serves the repository as a whole,
+  not one skill, in the root `scripts/` folder, with its tests under `tests/`.
+  `scripts/mk_ai.py` is its one entry point. Each command it runs is a package
+  beside it (`linking/` for `link`, `borrowing/` for `borrow`), and what the
+  commands share is in `shared/`. Add a command as a package registered in
+  `mk_ai.py`, not as another script to run.
 
 Expected layout:
 

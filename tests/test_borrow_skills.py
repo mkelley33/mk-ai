@@ -8,10 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from borrow_skills import Surroundings, borrow_skills, main, run
-from git_checkouts import CloneError, GitError, SwitchError
+from borrowing.borrow_skills import run
+from borrowing.checkout_readying import Surroundings
+from borrowing.git_checkouts import CloneError, GitError, SwitchError
+from borrowing.run import borrow_skills
+from borrowing.skill_sources import SkillsEntry, SkillSource
 from local_git import commit_at, run_git
-from skill_sources import SkillsEntry, SkillSource
+from mk_ai import main
 
 ARCHIFY_URL = "git@example.com:someone/archify.git"
 POCOCK_URL = "git@example.com:someone/skills.git"
@@ -680,7 +683,7 @@ class TestReporting:
     ) -> None:
         borrow(archify)
 
-        assert "scripts/link_agent_files.py" in borrow.lines[-1]
+        assert "scripts/mk_ai.py link" in borrow.lines[-1]
 
 
 class TestIgnoring:
@@ -1492,7 +1495,7 @@ class TestCommandLine:
     def test_home_option_selects_the_home_folder(
         self, project: Path, home: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        exit_code = main(["--home", str(home)], checkout=project)
+        exit_code = main(["borrow", "--home", str(home)], checkout=project)
 
         link = project / ".agents" / "skills" / "alpha"
         source_folder = home / "foss" / "demo" / "alpha"
@@ -1504,7 +1507,7 @@ class TestCommandLine:
     def test_pinned_commit_is_linked_though_the_branch_has_moved_on(
         self, project: Path, home: Path
     ) -> None:
-        exit_code = main(["--home", str(home)], checkout=project)
+        exit_code = main(["borrow", "--home", str(home)], checkout=project)
 
         link = project / ".agents" / "skills" / "alpha"
         assert exit_code == 0
@@ -1515,15 +1518,27 @@ class TestCommandLine:
     ) -> None:
         monkeypatch.setenv("HOME", str(home))
 
-        exit_code = main([], checkout=project)
+        exit_code = main(["borrow"], checkout=project)
 
         assert exit_code == 0
         assert (home / "foss" / "demo" / "alpha" / "SKILL.md").is_file()
 
+    def test_relative_home_is_followed_from_the_working_folder(
+        self, project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(home.parent)
+
+        exit_code = main(["borrow", "--home", home.name], checkout=project)
+
+        link = project / ".agents" / "skills" / "alpha"
+        assert exit_code == 0
+        assert link.readlink() == home / "foss" / "demo" / "alpha"
+        assert (link / "SKILL.md").read_text() == "# alpha\n"
+
     def test_dry_run_option_changes_nothing(
         self, project: Path, home: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        exit_code = main(["--home", str(home), "--dry-run"], checkout=project)
+        exit_code = main(["borrow", "--home", str(home), "--dry-run"], checkout=project)
 
         assert exit_code == 0
         assert list(home.iterdir()) == []
@@ -1537,7 +1552,7 @@ class TestCommandLine:
         in_the_way = project / ".agents" / "skills" / "alpha"
         in_the_way.mkdir()
 
-        exit_code = main(["--home", str(home)], checkout=project)
+        exit_code = main(["borrow", "--home", str(home)], checkout=project)
 
         captured = capsys.readouterr()
         assert exit_code == 1
@@ -1554,7 +1569,7 @@ class TestCommandLine:
             "!/.agents/skills/alpha\n"
         )
 
-        exit_code = main(["--home", str(home)], checkout=project)
+        exit_code = main(["borrow", "--home", str(home)], checkout=project)
 
         assert exit_code == 1
         assert not (project / ".agents" / "skills" / "alpha").is_symlink()
@@ -1565,7 +1580,7 @@ class TestCommandLine:
     ) -> None:
         shutil.rmtree(project / ".git")
 
-        exit_code = main(["--home", str(home)], checkout=project)
+        exit_code = main(["borrow", "--home", str(home)], checkout=project)
 
         assert exit_code == 0
         assert (project / ".agents" / "skills" / "alpha").is_symlink()
@@ -1573,7 +1588,7 @@ class TestCommandLine:
     def test_successful_run_prints_nothing_to_the_error_stream(
         self, project: Path, home: Path, capfd: pytest.CaptureFixture[str]
     ) -> None:
-        exit_code = main(["--home", str(home), "--dry-run"], checkout=project)
+        exit_code = main(["borrow", "--home", str(home), "--dry-run"], checkout=project)
 
         captured = capfd.readouterr()
         assert exit_code == 0
@@ -1583,7 +1598,7 @@ class TestCommandLine:
     def test_checkout_without_a_manifest_exits_nonzero(
         self, checkout: Path, home: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        exit_code = main(["--home", str(home)], checkout=checkout)
+        exit_code = main(["borrow", "--home", str(home)], checkout=checkout)
 
         assert exit_code == 1
         assert "third-party-skills.json" in capsys.readouterr().err
@@ -1592,7 +1607,7 @@ class TestCommandLine:
         self, project: Path, home: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         with locked(project / ".agents" / "skills", 0o555):
-            exit_code = main(["--home", str(home)], checkout=project)
+            exit_code = main(["borrow", "--home", str(home)], checkout=project)
 
         captured = capsys.readouterr()
         assert exit_code == 1

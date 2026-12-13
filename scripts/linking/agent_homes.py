@@ -7,8 +7,8 @@ each said in one place.
 
 from pathlib import Path
 
-from checkout import SHARED_HOME, SKILLS_FOLDER, skill_names, skills_folder
-from links import Link
+from shared.checkout import SHARED_HOME, SKILLS_FOLDER, skill_names, skills_folder
+from shared.links import Link
 
 CLAUDE_HOME = ".claude"
 USER_AGENTS_SOURCE = "USER_AGENTS.md"

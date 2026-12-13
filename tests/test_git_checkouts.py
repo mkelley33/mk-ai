@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from git_checkouts import CloneError, GitError, SwitchError
+from borrowing.git_checkouts import CloneError, GitError, SwitchError
+from borrowing.subprocess_git import SubprocessGit
 from local_git import commit_at, run_git
-from subprocess_git import SubprocessGit
 
 
 def test_real_git_runs_without_the_persons_own_settings() -> None:
