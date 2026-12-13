@@ -18,8 +18,9 @@ and switches nothing, creates no link, and exits with status 1.
 from pathlib import Path
 
 from borrowing.checkout_readying import Surroundings
+from borrowing.manifest import parse_manifest
 from borrowing.run import borrow_skills, stopped_result
-from borrowing.skill_sources import ManifestError, parse_manifest
+from borrowing.skill_sources import ManifestError
 from shared.checkout import worktree_refusal
 from shared.result import Result
 

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from borrowing import borrow_skills
 from borrowing.checkout_readying import Surroundings
-from borrowing.skill_sources import MANIFEST
+from borrowing.manifest import MANIFEST
 from borrowing.subprocess_git import SubprocessGit
 from linking import link_agent_files
 from shared.checkout import DEFAULT_CHECKOUT
