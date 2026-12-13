@@ -4,6 +4,7 @@
     "description": "tt-a1i skill to make architecture, workflow, and data-flow diagrams as standalone HTML",
     "repository": "https://github.com/tt-a1i/archify.git",
     "branch": "main",
+    "commit": "e49d268e89f10970039b2e14975a2da39720fa73",
     "checkout": "~/projects/foss/archify-skills",
     "skills": ["archify"]
   },
@@ -12,6 +13,7 @@
     "description": "Matt Pocock's engineering skills",
     "repository": "https://github.com/mattpocock/skills.git",
     "branch": "main",
+    "commit": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
     "checkout": "~/projects/foss/matt-pocock-skills",
     "skills": ["skills/engineering/*"]
   },
@@ -20,6 +22,7 @@
     "description": "Lauren Tan aka pstack skills from cursor, note that some are cursor specific",
     "repository": "https://github.com/cursor/plugins.git",
     "branch": "main",
+    "commit": "c6a1d764ee9eb0308ee099e17c04e566c76128b9",
     "checkout": "~/projects/foss/pstack-skills",
     "skills": ["pstack/skills/*"],
     "except": ["tdd"]
@@ -29,6 +32,7 @@
     "description": "Julius Brussee's caveman's skills",
     "repository": "https://github.com/JuliusBrussee/caveman.git",
     "branch": "main",
+    "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
     "checkout": "~/projects/foss/caveman-skills",
     "skills": ["skills/*"]
   }

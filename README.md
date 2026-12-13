@@ -99,6 +99,7 @@ skill source, listed in
     "description": "Matt Pocock's engineering skills",
     "repository": "https://github.com/mattpocock/skills.git",
     "branch": "main",
+    "commit": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
     "checkout": "~/projects/foss/matt-pocock-skills",
     "skills": ["skills/engineering/*"]
   }
@@ -110,7 +111,8 @@ skill source, listed in
 | `name`        | A label for the skill source, shown in the output. No two may share one.                                                        |
 | `description` | An optional note for whoever reads the file.                                                                                    |
 | `repository`  | The URL to clone.                                                                                                               |
-| `branch`      | The branch to check out.                                                                                                        |
+| `branch`      | The branch to clone.                                                                                                            |
+| `commit`      | The commit the checkout is pinned to, as its full 40-character hash.                                                            |
 | `checkout`    | The folder the clone lives in: an absolute path, or one starting with `~/` for your home folder.                                |
 | `skills`      | Paths inside the checkout: a skill folder, or `<folder>/*` for every skill folder directly inside a folder.                     |
 | `except`      | Optional names of skill folders to leave out of what `skills` finds, for example a skill another skill source already provides. |
@@ -128,12 +130,22 @@ It works through the skill sources in order, numbering each one as a step:
 1. **Clones** the repository into its checkout when that folder does not exist,
    fetching only the latest commit of the branch. Git's own progress meter
    shows while it runs, followed by how long the clone took. A checkout that
-   already exists is left exactly as it is, and is never pulled.
-2. **Links** each skill folder at `.agents/skills/<folder name>`, printing the
-   full path of the link and of the folder it points to.
-3. **Ignores** each link by adding it to `.gitignore`, because a link to a path
+   already exists is never pulled.
+2. **Switches** the checkout to its pinned commit when it is at another one,
+   fetching that commit from the repository if the checkout lacks it. No
+   branch is moved: the commit is checked out on its own. A checkout already
+   at its pinned commit is left exactly as it is, whatever branch it is on.
+   Changes you have not committed are kept, and a switch that would overwrite
+   one stops the run.
+3. **Links** each skill folder at `.agents/skills/<folder name>`, printing the
+   full path of the link and of the folder it points to. The skills linked are
+   the ones the pinned commit holds.
+4. **Ignores** each link by adding it to `.gitignore`, because a link to a path
    on your machine would be broken for anyone else. It does this before it
    creates the links, and keeps every line the file already has.
+
+To take a newer version of a skill source, change its `commit` and run the
+script again.
 
 Its last lines give the number of skills borrowed, the total elapsed time, and
 the command for the next step; a dry run ends with the elapsed time alone, and
@@ -150,14 +162,18 @@ alone and reported as such.
   pointing somewhere else stops it before any link is created, as do two skill
   sources offering a skill of the same name, and a `skills` entry that matches
   no skill folder. Whatever of this can be seen before cloning stops the run
-  before anything is cloned. What a skill source holds cannot be seen until
-  it is cloned, so a problem only its clone reveals stops the run after that
-  clone. It lists everything in the way that it can see, a `.gitignore` it
+  before anything is cloned or switched. What a skill source holds cannot be
+  seen until its checkout is at its pinned commit, so a problem only that
+  reveals stops the run after the clone or the switch. It lists everything in the way that it can see, a `.gitignore` it
   cannot use included, and exits with status 1. A skill of this repository is
   never replaced. To settle a clash between two skill sources, name the skill
   under `except` in the one that should not provide it; the run reports it as
   left out. A name under `except` that no skill folder has is reported as
   well, since it is most likely misspelt.
+- **If a checkout cannot be switched**, nothing is linked and it exits with
+  status 1. That is a pinned commit the repository does not have, or a change
+  you have not committed that the switch would overwrite. The checkout stays
+  at the commit it was at.
 - **If `.gitignore` cannot be used**, nothing is linked and it exits with
   status 1. That is a `.gitignore` it cannot read or write, or a link that git
   would still not ignore once its pattern is there, because a later `!` line

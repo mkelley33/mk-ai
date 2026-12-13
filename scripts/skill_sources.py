@@ -5,6 +5,7 @@ every field, so that whatever works with a skill source can trust what it says.
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -13,8 +14,19 @@ from typing import Self
 # Where a checkout keeps its list of skill sources.
 MANIFEST = Path("scripts") / "third-party-skills.json"
 MANIFEST_FIELDS = frozenset(
-    {"name", "description", "repository", "branch", "checkout", "skills", "except"}
+    {
+        "name",
+        "description",
+        "repository",
+        "branch",
+        "commit",
+        "checkout",
+        "skills",
+        "except",
+    }
 )
+# A commit is pinned by its full hash: a shorter one could come to name another.
+COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
 HOME_PREFIX = "~/"
 ANY_FOLDER = "*"
 
@@ -72,7 +84,8 @@ class SkillSource:
     Attributes:
         name: The label the skill source is reported under.
         repository: The URL its checkout is cloned from.
-        branch: The branch to check out.
+        branch: The branch to clone.
+        commit: The full hash of the commit its checkout is pinned to.
         checkout: The folder its clone lives in.
         skills: Which folders of the checkout are the skills to borrow.
         exceptions: Names of skill folders to leave out of what ``skills``
@@ -82,6 +95,7 @@ class SkillSource:
     name: str
     repository: str
     branch: str
+    commit: str
     checkout: Path
     skills: tuple[SkillsEntry, ...]
     exceptions: tuple[str, ...] = ()
@@ -92,6 +106,17 @@ def _required_text(entry: Mapping[str, object], field: str, where: str) -> str:
     value = entry.get(field)
     if not isinstance(value, str) or not value.strip():
         raise ManifestError(f"{where}: {field!r} must be a non-empty string")
+    return value
+
+
+def _pinned_commit(entry: Mapping[str, object], where: str) -> str:
+    """Read the commit a manifest entry pins its skill source to."""
+    value = entry.get("commit")
+    if not isinstance(value, str) or not COMMIT_HASH.fullmatch(value):
+        raise ManifestError(
+            f"{where}: 'commit' must be a full 40-character commit hash in "
+            f"lowercase, not {value!r}"
+        )
     return value
 
 
@@ -150,6 +175,7 @@ def _skill_source(entry: object, position: int, home: Path) -> SkillSource:
         name=_required_text(entry, "name", where),
         repository=_required_text(entry, "repository", where),
         branch=_required_text(entry, "branch", where),
+        commit=_pinned_commit(entry, where),
         checkout=_checkout_path(_required_text(entry, "checkout", where), home, where),
         skills=_skills_entries(skills, where),
         exceptions=_exception_names(entry.get("except", []), where),

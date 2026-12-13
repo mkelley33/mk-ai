@@ -5,8 +5,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from git_checkouts import CloneError, GitError, SubprocessGit
-from local_git import run_git
+from git_checkouts import CloneError, GitError, SubprocessGit, SwitchError
+from local_git import commit_at, run_git
 
 
 def test_real_git_runs_without_the_persons_own_settings() -> None:
@@ -132,6 +132,138 @@ class TestSubprocessGit:
 
         with pytest.raises(CloneError, match="exit"):
             SubprocessGit().clone(missing, "main", tmp_path / "checkout")
+
+
+def history_length(checkout: Path) -> int:
+    """Count the commits ``checkout`` holds behind the one it is at."""
+    counted = subprocess.run(
+        ["git", "-C", str(checkout), "rev-list", "--count", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return int(counted.stdout)
+
+
+class TestCommits:
+    """Asking the real git which commit a checkout is at, and switching it."""
+
+    @pytest.fixture
+    def origin(self, tmp_path: Path) -> Path:
+        """A repository whose ``main`` has three commits, each rewriting a file."""
+        folder = tmp_path / "origin"
+        folder.mkdir()
+        run_git(folder, "init", "--initial-branch", "main")
+        for text in ("first\n", "second\n", "third\n"):
+            (folder / "FILE").write_text(text)
+            run_git(folder, "add", "FILE")
+            run_git(folder, "commit", "--message", text.strip())
+        return folder
+
+    @pytest.fixture
+    def clone(self, origin: Path, tmp_path: Path) -> Path:
+        """A clone of ``origin`` holding only the latest commit of ``main``."""
+        checkout = tmp_path / "clone"
+        SubprocessGit().clone(origin.as_uri(), "main", checkout)
+        return checkout
+
+    @pytest.fixture
+    def full_clone(self, origin: Path, tmp_path: Path) -> Path:
+        """A clone of ``origin`` holding the whole history of ``main``."""
+        checkout = tmp_path / "full-clone"
+        run_git(tmp_path, "clone", origin.as_uri(), str(checkout))
+        return checkout
+
+    def test_commit_of_a_clone_is_the_latest_commit_of_its_branch(
+        self, origin: Path, clone: Path
+    ) -> None:
+        assert SubprocessGit().commit_of(clone) == commit_at(origin, "main")
+
+    def test_repository_without_a_commit_cannot_say_which_it_is_at(
+        self, tmp_path: Path
+    ) -> None:
+        run_git(tmp_path, "init")
+
+        with pytest.raises(GitError, match="no commit"):
+            SubprocessGit().commit_of(tmp_path)
+
+    def test_commit_cannot_be_asked_for_when_git_cannot_be_run(
+        self, clone: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PATH", "")
+
+        with pytest.raises(GitError, match="could not be run"):
+            SubprocessGit().commit_of(clone)
+
+    def test_switch_puts_the_checkout_at_a_commit_it_did_not_hold(
+        self, origin: Path, clone: Path
+    ) -> None:
+        first = commit_at(origin, "main~2")
+        git = SubprocessGit()
+
+        git.switch_to(clone, first)
+
+        assert git.commit_of(clone) == first
+        assert (clone / "FILE").read_text() == "first\n"
+
+    def test_switch_fetches_only_that_commit_into_a_clone_of_one_commit(
+        self, origin: Path, clone: Path
+    ) -> None:
+        SubprocessGit().switch_to(clone, commit_at(origin, "main~2"))
+
+        assert history_length(clone) == 1
+
+    def test_switch_keeps_the_whole_history_of_a_clone_that_has_it(
+        self, origin: Path, full_clone: Path
+    ) -> None:
+        (origin / "FILE").write_text("fourth\n")
+        run_git(origin, "commit", "--all", "--message", "fourth")
+
+        SubprocessGit().switch_to(full_clone, commit_at(origin, "main"))
+
+        assert (full_clone / "FILE").read_text() == "fourth\n"
+        assert history_length(full_clone) == 4
+
+    def test_switch_leaves_the_branch_where_it_was(
+        self, origin: Path, full_clone: Path
+    ) -> None:
+        SubprocessGit().switch_to(full_clone, commit_at(origin, "main~1"))
+
+        assert commit_at(full_clone, "main") == commit_at(origin, "main")
+
+    def test_switch_keeps_a_change_that_was_not_committed(
+        self, origin: Path, full_clone: Path
+    ) -> None:
+        (full_clone / "SKILL_DISABLED.md").write_text("# disabled\n")
+
+        SubprocessGit().switch_to(full_clone, commit_at(origin, "main~1"))
+
+        assert (full_clone / "SKILL_DISABLED.md").read_text() == "# disabled\n"
+
+    def test_switch_that_would_overwrite_a_change_fails_and_keeps_it(
+        self, origin: Path, full_clone: Path
+    ) -> None:
+        latest = commit_at(origin, "main")
+        (full_clone / "FILE").write_text("my own\n")
+        git = SubprocessGit()
+
+        with pytest.raises(SwitchError, match="git switch exited with status"):
+            git.switch_to(full_clone, commit_at(origin, "main~1"))
+
+        assert (full_clone / "FILE").read_text() == "my own\n"
+        assert git.commit_of(full_clone) == latest
+
+    def test_switch_to_a_commit_the_repository_lacks_fails(self, clone: Path) -> None:
+        with pytest.raises(SwitchError, match="git fetch exited with status"):
+            SubprocessGit().switch_to(clone, "f" * 40)
+
+    def test_switch_fails_when_git_cannot_be_run(
+        self, clone: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PATH", "")
+
+        with pytest.raises(SwitchError, match="could not be run"):
+            SubprocessGit().switch_to(clone, "f" * 40)
 
 
 class TestAskingWhatGitIgnores:

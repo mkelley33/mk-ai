@@ -8,12 +8,14 @@ from pathlib import Path
 
 import pytest
 from borrow_skills import Surroundings, borrow_skills, main, run
-from git_checkouts import CloneError, GitError
-from local_git import run_git
+from git_checkouts import CloneError, GitError, SwitchError
+from local_git import commit_at, run_git
 from skill_sources import SkillsEntry, SkillSource
 
 ARCHIFY_URL = "git@example.com:someone/archify.git"
 POCOCK_URL = "git@example.com:someone/skills.git"
+PINNED = "1" * 40
+ELSEWHERE = "2" * 40
 CLONE_SECONDS = 2.0
 
 
@@ -40,6 +42,11 @@ class FakeGit:
         self.repositories = repositories
         self.origins: dict[Path, str] = {}
         self.clones: list[tuple[str, str, Path]] = []
+        self.tips: dict[str, str] = {}
+        self.commits: dict[Path, str] = {}
+        self.switches: list[tuple[Path, str]] = []
+        self.skills_at: dict[str, tuple[str, ...]] = {}
+        self.cannot_switch = False
         self.exposed: set[str] = set()
         self.cannot_say_what_is_ignored = False
         self.cannot_be_run = False
@@ -58,7 +65,23 @@ class FakeGit:
         for skill in self.repositories[repository]:
             add_skill(checkout / skill)
         self.origins[checkout] = repository
+        self.commits[checkout] = self.tips.get(repository, PINNED)
         self.clones.append((repository, branch, checkout))
+
+    def commit_of(self, checkout: Path) -> str:
+        """Return the commit ``checkout`` is at: the pinned one unless told."""
+        if self.cannot_be_run:
+            raise GitError("git could not be run: no such file")
+        return self.commits.get(checkout, PINNED)
+
+    def switch_to(self, checkout: Path, commit: str) -> None:
+        """Put ``checkout`` at ``commit``, adding the skills that commit holds."""
+        if self.cannot_switch:
+            raise SwitchError("git switch exited with status 1")
+        for skill in self.skills_at.get(commit, ()):
+            add_skill(checkout / skill)
+        self.commits[checkout] = commit
+        self.switches.append((checkout, commit))
 
     def unignored(self, checkout: Path, paths: Sequence[str]) -> tuple[str, ...]:
         """Return the ``paths`` a test said git would not ignore."""
@@ -90,6 +113,7 @@ def source(
     repository: str,
     *skills: str,
     branch: str = "main",
+    commit: str = PINNED,
     exceptions: tuple[str, ...] = (),
 ) -> SkillSource:
     """Build a skill source whose checkout sits under ``home``."""
@@ -97,6 +121,7 @@ def source(
         name=name,
         repository=repository,
         branch=branch,
+        commit=commit,
         checkout=home / "foss" / name,
         skills=tuple(SkillsEntry.parse(written) for written in skills),
         exceptions=exceptions,
@@ -312,6 +337,150 @@ class TestBorrowing:
         assert exit_code == 0
         assert borrow.borrowed() == []
         assert not borrow.ignore_file().exists()
+
+
+class TestPinning:
+    """Putting each skill source's checkout at the commit its manifest entry pins."""
+
+    def test_new_clone_at_another_commit_is_switched_to_the_pinned_one(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.git.tips[ARCHIFY_URL] = ELSEWHERE
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 0
+        assert borrow.git.switches == [(archify.checkout, PINNED)]
+
+    def test_new_clone_already_at_the_pinned_commit_is_not_switched(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow(archify)
+
+        assert borrow.git.switches == []
+
+    def test_checkout_cloned_earlier_at_another_commit_is_switched(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+        borrow.git.commits[archify.checkout] = ELSEWHERE
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 0
+        assert borrow.git.switches == [(archify.checkout, PINNED)]
+
+    def test_checkout_cloned_earlier_at_the_pinned_commit_is_left_alone(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+
+        borrow(archify)
+
+        assert borrow.git.switches == []
+
+    def test_skills_are_linked_as_the_pinned_commit_holds_them(
+        self, borrow: Borrowing, pocock: SkillSource
+    ) -> None:
+        borrow.already_cloned(pocock, "skills/engineering/tdd")
+        borrow.git.commits[pocock.checkout] = ELSEWHERE
+        borrow.git.skills_at[PINNED] = ("skills/engineering/triage",)
+
+        borrow(pocock)
+
+        assert borrow.borrowed() == ["tdd", "triage"]
+
+    def test_skill_only_the_pinned_commit_holds_is_not_reported_missing(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify)
+        borrow.git.commits[archify.checkout] = ELSEWHERE
+        borrow.git.skills_at[PINNED] = ("archify",)
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["archify"]
+
+    def test_reports_the_switch_of_a_checkout_cloned_earlier(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+        borrow.git.commits[archify.checkout] = ELSEWHERE
+
+        borrow(archify)
+
+        assert f"[1/1] archify: switched {archify.checkout} to {PINNED}" in borrow.lines
+
+    def test_reports_the_switch_of_a_new_clone_after_its_clone(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.git.tips[ARCHIFY_URL] = ELSEWHERE
+
+        borrow(archify)
+
+        assert borrow.reported[-2:] == [
+            "[1/1] archify: cloned in 2.0s",
+            f"[1/1] archify: switched {archify.checkout} to {PINNED}",
+        ]
+
+    def test_conflict_known_before_the_switch_stops_the_run_unswitched(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+        borrow.git.commits[archify.checkout] = ELSEWHERE
+        borrow.skill("archify").mkdir()
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.git.switches == []
+
+    def test_switch_that_fails_stops_the_run_before_any_link(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+        borrow.git.commits[archify.checkout] = ELSEWHERE
+        borrow.git.cannot_switch = True
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert not borrow.ignore_file().exists()
+        assert (
+            f"[1/1] archify: could not switch {archify.checkout} to {PINNED}: "
+            "git switch exited with status 1"
+        ) in borrow.lines
+
+    def test_dry_run_reports_the_switch_without_making_it(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+        borrow.git.commits[archify.checkout] = ELSEWHERE
+
+        exit_code = borrow(archify, dry_run=True)
+
+        assert exit_code == 0
+        assert borrow.git.switches == []
+        assert (
+            f"[1/1] archify: would switch {archify.checkout} to {PINNED}"
+            in borrow.lines
+        )
+
+    def test_dry_run_links_nothing_from_a_checkout_it_would_switch(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+        borrow.git.commits[archify.checkout] = ELSEWHERE
+
+        borrow(archify, dry_run=True)
+
+        assert (
+            f"would link: 'archify' from {archify.checkout} once switched"
+            in borrow.lines
+        )
+        assert not any(str(borrow.skill("archify")) in line for line in borrow.lines)
 
 
 class TestLeavingSkillsOut:
@@ -744,6 +913,7 @@ class TestRefusing:
             name="twin",
             repository=POCOCK_URL,
             branch="main",
+            commit=PINNED,
             checkout=archify.checkout,
             skills=archify.skills,
         )
@@ -1170,6 +1340,7 @@ class TestRunningFromTheManifest:
                         "name": "archify",
                         "repository": ARCHIFY_URL,
                         "branch": "main",
+                        "commit": PINNED,
                         "checkout": "~/foss/archify-skills",
                         "skills": ["archify"],
                     }
@@ -1235,6 +1406,7 @@ class TestRunningFromTheManifest:
             "name": "archify",
             "repository": ARCHIFY_URL,
             "branch": "main",
+            "commit": PINNED,
             "checkout": "~/foss/archify-skills",
             "skills": ["archify"],
         }
@@ -1288,12 +1460,15 @@ class TestCommandLine:
 
     @pytest.fixture
     def project(self, checkout: Path, tmp_path: Path) -> Path:
-        """A checkout whose manifest lists one skill source on the local disk."""
+        """A checkout whose manifest pins a local skill source to its first commit."""
         origin = tmp_path / "origin"
         add_skill(origin / "alpha")
         run_git(origin, "init", "--initial-branch", "main")
         run_git(origin, "add", ".")
         run_git(origin, "commit", "--message", "alpha")
+        pinned = commit_at(origin)
+        (origin / "alpha" / "SKILL.md").write_text("# alpha, later\n")
+        run_git(origin, "commit", "--all", "--message", "alpha, later")
         run_git(checkout, "init")
         manifest = checkout / "scripts" / "third-party-skills.json"
         manifest.parent.mkdir()
@@ -1304,6 +1479,7 @@ class TestCommandLine:
                         "name": "demo",
                         "repository": origin.as_uri(),
                         "branch": "main",
+                        "commit": pinned,
                         "checkout": "~/foss/demo",
                         "skills": ["alpha"],
                     }
@@ -1323,6 +1499,15 @@ class TestCommandLine:
         assert link.readlink() == source_folder
         assert (link / "SKILL.md").read_text() == "# alpha\n"
         assert f"linked: {link} -> {source_folder}" in capsys.readouterr().out
+
+    def test_pinned_commit_is_linked_though_the_branch_has_moved_on(
+        self, project: Path, home: Path
+    ) -> None:
+        exit_code = main(["--home", str(home)], checkout=project)
+
+        link = project / ".agents" / "skills" / "alpha"
+        assert exit_code == 0
+        assert (link / "SKILL.md").read_text() == "# alpha\n"
 
     def test_home_folder_defaults_to_the_persons_own(
         self, project: Path, home: Path, monkeypatch: pytest.MonkeyPatch

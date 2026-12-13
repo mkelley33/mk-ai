@@ -31,14 +31,17 @@ class Borrowing:
     A dry run reports it and stops there; a real run carries it out first.
 
     Attributes:
-        offers: What each skill source that has a checkout offers.
+        offers: What each skill source offers whose checkout is at its pinned
+            commit.
         without_checkout: The skill sources with no checkout to read, as in a
             dry run before their first clone.
+        to_switch: The skill sources whose checkout is at another commit than
+            the pinned one, as in a dry run before it is switched.
         link_plan: The links to create, and whatever stands in their way.
         known_link_plan: A plan for every link known so far: those of
-            ``link_plan``, and the ones the skill sources without a checkout
-            will need for the skills they name outright. Only its conflicts
-            are used, so that a conflict is seen before a clone wherever it
+            ``link_plan``, and the ones the other skill sources will need for
+            the skills they name outright. Only its conflicts are used, so
+            that a conflict is seen before a clone or a switch wherever it
             can be.
         ignore_file: The file that keeps the links out of git.
         patterns: The pattern of every link, which is its path inside the
@@ -50,6 +53,7 @@ class Borrowing:
 
     offers: tuple[Offer, ...]
     without_checkout: tuple[SkillSource, ...]
+    to_switch: tuple[SkillSource, ...]
     link_plan: LinkPlan
     known_link_plan: LinkPlan
     ignore_file: IgnoreFile
@@ -83,12 +87,8 @@ class Borrowing:
             *self.link_plan.lines(dry_run=dry_run),
             *(line for offer in self.offers for line in offer.left_out_lines),
             *(line for offer in self.offers for line in offer.unused_exception_lines),
-            *(
-                f"would link: {skills_entry.written!r} from {source.checkout} "
-                "once cloned"
-                for source in self.without_checkout
-                for skills_entry in source.skills
-            ),
+            *_awaited_lines(self.without_checkout, "cloned"),
+            *_awaited_lines(self.to_switch, "switched"),
             *(
                 f"{ignored}: {pattern} in {self.ignore_file.path}"
                 for pattern in self.to_ignore
@@ -129,11 +129,20 @@ def cannot_be_ignored(error: IgnoreFileError) -> str:
     return f"Nothing was linked, because the links cannot be ignored: {error}"
 
 
-def _named_folders(source: SkillSource) -> tuple[Path, ...]:
-    """List the skill folders a skill source names outright, cloned or not.
+def _awaited_lines(sources: Sequence[SkillSource], awaited: str) -> tuple[str, ...]:
+    """Report what would be linked from checkouts that cannot be read yet."""
+    return tuple(
+        f"would link: {skills_entry.written!r} from {source.checkout} once {awaited}"
+        for source in sources
+        for skills_entry in source.skills
+    )
 
-    Where they would be linked is known before the clone. What a skills entry
-    for every folder inside a folder stands for is not.
+
+def _named_folders(source: SkillSource) -> tuple[Path, ...]:
+    """List the skill folders a skill source names outright, readable or not.
+
+    Where they would be linked is known before the clone or the switch. What a
+    skills entry for every folder inside a folder stands for is not.
     """
     return tuple(
         source.checkout / skills_entry.folder
@@ -145,20 +154,24 @@ def _named_folders(source: SkillSource) -> tuple[Path, ...]:
 
 def plan_borrowing(
     checkout: Path,
-    cloned: Sequence[SkillSource],
-    without_checkout: Sequence[SkillSource],
+    ready: Sequence[SkillSource],
+    *,
+    without_checkout: Sequence[SkillSource] = (),
+    to_switch: Sequence[SkillSource] = (),
 ) -> Borrowing:
     """Decide what a run would do with the checkouts it can read.
 
-    Only reads: the checkout of each skill source in ``cloned``, the
+    Only reads: the checkout of each skill source in ``ready``, the
     destinations of the links, and the ignore file of the primary checkout. An
     ignore file that cannot be read, or that stops ignoring one of the links,
     becomes part of the refusal, beside whatever else stands in the way.
 
     Args:
         checkout: The root folder of the primary checkout.
-        cloned: The skill sources whose checkouts are there to be read.
+        ready: The skill sources whose checkouts are at their pinned commits,
+            and so hold what will be linked.
         without_checkout: The skill sources with no checkout to read yet.
+        to_switch: The skill sources whose checkout is at another commit.
 
     Returns:
         What the run would do, and why it must be refused, if it must.
@@ -166,9 +179,10 @@ def plan_borrowing(
     Raises:
         UnsearchableError: If a skill source's checkout cannot be searched.
     """
-    offers = tuple(offer_of(source) for source in cloned)
+    offers = tuple(offer_of(source) for source in ready)
     wanted = [folder for offer in offers for folder in offer.to_borrow]
-    named = [folder for source in without_checkout for folder in _named_folders(source)]
+    unread = (*without_checkout, *to_switch)
+    named = [folder for source in unread for folder in _named_folders(source)]
     link_plan = plan_links(_skill_links(checkout, wanted))
     known_link_plan = plan_links(_skill_links(checkout, [*wanted, *named]))
     ignore_file = IgnoreFile(checkout / IGNORE_FILE)
@@ -184,6 +198,7 @@ def plan_borrowing(
     return Borrowing(
         offers=offers,
         without_checkout=tuple(without_checkout),
+        to_switch=tuple(to_switch),
         link_plan=link_plan,
         known_link_plan=known_link_plan,
         ignore_file=ignore_file,
