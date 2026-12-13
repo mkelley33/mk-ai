@@ -23,11 +23,14 @@ MANIFEST_FIELDS = frozenset(
         "checkout",
         "skills",
         "except",
+        "rename",
     }
 )
 # A commit is pinned by its full hash: a shorter one could come to name another.
 COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
 HOME_PREFIX = "~/"
+# A skill's name is lowercase words joined by hyphens, as agents expect of it.
+SKILL_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 
 def _required_text(entry: Mapping[str, object], field: str, where: str) -> str:
@@ -70,18 +73,37 @@ def _skills_entries(written: Sequence[object], where: str) -> tuple[SkillsEntry,
         raise ManifestError(f"{where}: {error}") from error
 
 
-def _exception_names(written: object, where: str) -> tuple[str, ...]:
-    """Check a manifest entry's exceptions: a list of skill folder names."""
-    if not isinstance(written, list) or not all(
+def _is_folder_name(name: object) -> bool:
+    """Tell whether ``name`` could be the name of one skill folder."""
+    return (
         isinstance(name, str)
         and PurePosixPath(name).parts == (name,)
         and ANY_FOLDER not in name
-        for name in written
+    )
+
+
+def _exception_names(written: object, where: str) -> tuple[str, ...]:
+    """Check a manifest entry's exceptions: a list of skill folder names."""
+    if not isinstance(written, list) or not all(
+        _is_folder_name(name) for name in written
     ):
         raise ManifestError(
             f"{where}: 'except' must be a list of skill folder names, not {written!r}"
         )
     return tuple(written)
+
+
+def _renames(written: object, where: str) -> tuple[tuple[str, str], ...]:
+    """Check a manifest entry's renames: skill folder names with new names."""
+    if not isinstance(written, dict) or not all(
+        _is_folder_name(folder) and isinstance(name, str) and SKILL_NAME.fullmatch(name)
+        for folder, name in written.items()
+    ):
+        raise ManifestError(
+            f"{where}: 'rename' must map skill folder names to new skill names "
+            f"in lowercase letters, digits, and hyphens, not {written!r}"
+        )
+    return tuple(written.items())
 
 
 def _skill_source(entry: object, position: int, home: Path) -> SkillSource:
@@ -108,6 +130,7 @@ def _skill_source(entry: object, position: int, home: Path) -> SkillSource:
         checkout=_checkout_path(_required_text(entry, "checkout", where), home, where),
         skills=_skills_entries(skills, where),
         exceptions=_exception_names(entry.get("except", []), where),
+        renames=_renames(entry.get("rename", {}), where),
     )
 
 

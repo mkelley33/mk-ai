@@ -1,7 +1,8 @@
 """Everything a run of borrowing would do, decided before any of it is done.
 
-Planning only reads. The plan says which links to create, which patterns the
-ignore file lacks, and why the run must be refused, if it must. Carrying the
+Planning only reads. The plan says which links to create, which skills to
+rename, which patterns the ignore file lacks, and why the run must be refused,
+if it must. Carrying the
 plan out, in ``carrying_out``, is the one step that changes anything.
 """
 
@@ -11,6 +12,7 @@ from pathlib import Path
 
 from borrowing.ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
 from borrowing.skill_offers import Offer, offer_of
+from borrowing.skill_renames import RenamePlan, plan_renames
 from borrowing.skill_sources import SkillSource
 from shared.checkout import skills_folder
 from shared.link_plans import LinkPlan, plan_links
@@ -18,10 +20,17 @@ from shared.links import Link
 from shared.result import MISSING_LABEL, refusal
 
 
-def _skill_links(checkout: Path, folders: Sequence[Path]) -> tuple[Link, ...]:
-    """List the link each skill folder gets in the skills folder of ``checkout``."""
+def _skill_links(
+    checkout: Path, source: SkillSource, folders: Sequence[Path]
+) -> tuple[Link, ...]:
+    """List the link each skill folder of ``source`` gets in ``checkout``.
+
+    A link is named after its skill folder, unless ``source`` renames it.
+    """
     skills = skills_folder(checkout)
-    return tuple(Link(skills / folder.name, folder) for folder in folders)
+    return tuple(
+        Link(skills / source.link_name(folder.name), folder) for folder in folders
+    )
 
 
 @dataclass(frozen=True)
@@ -38,6 +47,8 @@ class Borrowing:
         to_switch: The skill sources whose checkout is at another commit than
             the pinned one, as in a dry run before it is switched.
         link_plan: The links to create, and whatever stands in their way.
+        rename_plan: The skills to borrow under another name than their
+            folder's, and why any of them cannot be.
         known_link_plan: A plan for every link known so far: those of
             ``link_plan``, and the ones the other skill sources will need for
             the skills they name outright. Only its conflicts are used, so
@@ -55,6 +66,7 @@ class Borrowing:
     without_checkout: tuple[SkillSource, ...]
     to_switch: tuple[SkillSource, ...]
     link_plan: LinkPlan
+    rename_plan: RenamePlan
     known_link_plan: LinkPlan
     ignore_file: IgnoreFile
     patterns: tuple[str, ...]
@@ -66,17 +78,23 @@ class Borrowing:
         """The lines that refuse the run, or none when it can go ahead.
 
         Every reason is given at once: each skill that is not in its checkout,
-        then each conflict, then an ignore file that cannot be used.
+        then each conflict, then each skill that cannot be renamed, then an
+        ignore file that cannot be used.
         """
         missing = refusal(
             "Nothing was linked. These skills are not in their checkouts:",
             MISSING_LABEL,
             [reason for offer in self.offers for reason in offer.missing_reasons],
         )
-        return (*missing, *self.known_link_plan.refusal, *self.ignore_refusal)
+        return (
+            *missing,
+            *self.known_link_plan.refusal,
+            *self.rename_plan.refusal,
+            *self.ignore_refusal,
+        )
 
     def lines(self, *, dry_run: bool) -> tuple[str, ...]:
-        """Report every link, exception, and ignore pattern, in that order.
+        """Report every link, rename, exception, and ignore pattern, in that order.
 
         Args:
             dry_run: Word what is not in place yet as something that would be
@@ -85,8 +103,10 @@ class Borrowing:
         ignored = "would ignore" if dry_run else "ignored"
         return (
             *self.link_plan.lines(dry_run=dry_run),
+            *self.rename_plan.lines(dry_run=dry_run),
             *(line for offer in self.offers for line in offer.left_out_lines),
             *(line for offer in self.offers for line in offer.unused_exception_lines),
+            *(line for offer in self.offers for line in offer.unused_rename_lines),
             *_awaited_lines(self.without_checkout, "cloned"),
             *_awaited_lines(self.to_switch, "switched"),
             *(
@@ -134,7 +154,8 @@ def plan_borrowing(
     """Decide what a run would do with the checkouts it can read.
 
     Only reads: the checkout of each skill source in ``ready``, the
-    destinations of the links, and the ignore file of the primary checkout. An
+    destinations of the links, the skill files of the skills to rename, and
+    the ignore file of the primary checkout. An
     ignore file that cannot be read, or that stops ignoring one of the links,
     becomes part of the refusal, beside whatever else stands in the way.
 
@@ -152,11 +173,18 @@ def plan_borrowing(
         UnsearchableError: If a skill source's checkout cannot be searched.
     """
     offers = tuple(offer_of(source) for source in ready)
-    wanted = [folder for offer in offers for folder in offer.to_borrow]
-    unread = (*without_checkout, *to_switch)
-    named = [folder for source in unread for folder in _named_folders(source)]
-    link_plan = plan_links(_skill_links(checkout, wanted))
-    known_link_plan = plan_links(_skill_links(checkout, [*wanted, *named]))
+    wanted = [
+        link
+        for offer in offers
+        for link in _skill_links(checkout, offer.source, offer.to_borrow)
+    ]
+    named = [
+        link
+        for source in (*without_checkout, *to_switch)
+        for link in _skill_links(checkout, source, _named_folders(source))
+    ]
+    link_plan = plan_links(wanted)
+    known_link_plan = plan_links([*wanted, *named])
     ignore_file = IgnoreFile(checkout / IGNORE_FILE)
     patterns = tuple(
         link.destination.relative_to(checkout).as_posix() for link in link_plan.links
@@ -172,6 +200,7 @@ def plan_borrowing(
         without_checkout=tuple(without_checkout),
         to_switch=tuple(to_switch),
         link_plan=link_plan,
+        rename_plan=plan_renames(checkout, offers),
         known_link_plan=known_link_plan,
         ignore_file=ignore_file,
         patterns=patterns,

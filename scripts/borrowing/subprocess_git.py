@@ -150,6 +150,28 @@ class SubprocessGit:
         if switched.returncode != 0:
             raise SwitchError(_failure("switch", switched))
 
+    def restore(self, checkout: Path, paths: Sequence[str]) -> None:
+        """Put files back as the commit that is checked out holds them.
+
+        Whatever was changed in them is lost, staged or not. Every other
+        file of the checkout is left as it is.
+
+        Args:
+            checkout: The root folder of the checkout the files are in.
+            paths: Paths of files git tracks there, relative to it.
+
+        Raises:
+            GitError: If git cannot be run, or refuses, as it does for a path
+                it does not track.
+        """
+        if not paths:
+            return
+        restored = _answer(
+            checkout, "restore", "--source=HEAD", "--staged", "--worktree", "--", *paths
+        )
+        if restored.returncode != 0:
+            raise GitError(_failure("restore", restored))
+
     def unignored(self, checkout: Path, paths: Sequence[str]) -> tuple[str, ...]:
         """List the paths that git would not ignore, by every rule it knows.
 

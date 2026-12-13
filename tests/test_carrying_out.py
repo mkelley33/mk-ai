@@ -1,6 +1,7 @@
 """Tests for carrying a plan of borrowing out: ignoring its links, then linking."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from borrowing.carrying_out import carry_out
 from borrowing.ignore_file import IgnoreFileError
 from borrowing.plan import Borrowing, plan_borrowing
 from borrowing.skill_sources import SkillsEntry, SkillSource
+from shared.link_plans import LinkError
 
 ALPHA = ".agents/skills/alpha"
 BETA = ".agents/skills/beta"
@@ -131,3 +133,52 @@ def test_patterns_written_before_it_was_stopped_are_kept(
         carry_out(borrowing, GitAskedWhatItIgnores(exposed=[BETA]))
 
     assert ALPHA in (checkout / ".gitignore").read_text().splitlines()
+
+
+@pytest.fixture
+def renaming(source: SkillSource) -> SkillSource:
+    """The skill source, borrowing its ``alpha`` as ``first``."""
+    (source.checkout / "alpha" / "SKILL.md").write_text("---\nname: alpha\n---\n")
+    return replace(source, renames=(("alpha", "first"),))
+
+
+def test_skill_is_not_renamed_when_git_would_still_not_ignore_its_link(
+    checkout: Path, renaming: SkillSource
+) -> None:
+    exposed = GitAskedWhatItIgnores(exposed=[".agents/skills/first"])
+
+    with pytest.raises(IgnoreFileError):
+        carry_out(plan_borrowing(checkout, [renaming]), exposed)
+
+    assert "name: alpha" in (renaming.checkout / "alpha" / "SKILL.md").read_text()
+
+
+def test_skill_is_renamed_even_if_its_link_cannot_be_created(
+    checkout: Path, renaming: SkillSource
+) -> None:
+    borrowing = plan_borrowing(checkout, [renaming])
+    skills = checkout / ".agents" / "skills"
+    skills.chmod(0o500)
+    try:
+        with pytest.raises(LinkError):
+            carry_out(borrowing, GitAskedWhatItIgnores())
+    finally:
+        skills.chmod(0o700)
+
+    assert "name: first" in (renaming.checkout / "alpha" / "SKILL.md").read_text()
+
+
+def test_link_under_the_folder_name_outlives_a_link_that_cannot_be_created(
+    checkout: Path, renaming: SkillSource
+) -> None:
+    skills = checkout / ".agents" / "skills"
+    (skills / "alpha").symlink_to(renaming.checkout / "alpha")
+    borrowing = plan_borrowing(checkout, [renaming])
+    skills.chmod(0o500)
+    try:
+        with pytest.raises(LinkError):
+            carry_out(borrowing, GitAskedWhatItIgnores())
+    finally:
+        skills.chmod(0o700)
+
+    assert (skills / "alpha").is_symlink()

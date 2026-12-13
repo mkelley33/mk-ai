@@ -8,7 +8,8 @@ reported step each, through the surroundings a run is handed.
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from borrowing.git_checkouts import CloneError, Git, SwitchError
+from borrowing.git_checkouts import CloneError, Git, GitError, SwitchError
+from borrowing.skill_renames import renamed_skill_files
 from borrowing.skill_sources import SkillSource
 from borrowing.source_checkouts import UnblockedSource
 
@@ -24,7 +25,8 @@ class Surroundings:
 
     Attributes:
         git: What clones a repository, names a checkout's origin and commit,
-            switches it to another, and says which paths git would not ignore.
+            switches it to another, puts files of it back as its commit has
+            them, and says which paths git would not ignore.
         clock: Returns the current time in seconds, to measure elapsed time.
         report: Receives each step of cloning and switching as soon as it is
             known, so that it stays in order with git's own progress meter.
@@ -62,13 +64,24 @@ def _clone(step: str, source: SkillSource, surroundings: Surroundings) -> str:
 def _switch(step: str, source: SkillSource, surroundings: Surroundings) -> None:
     """Put a skill source's checkout at its pinned commit, and report it.
 
+    The skill files a rename may have changed are put back as their commit
+    has them first, so that the change cannot stand in the way of the switch.
+    The run renames those skills again once the checkout is switched.
+
     Raises:
-        SwitchError: If the switch fails, naming its step.
+        SwitchError: If the switch fails, or a skill file cannot be put back,
+            naming its step.
+        UnsearchableError: If the checkout cannot be searched for the skills
+            that are renamed.
     """
     target = f"{source.checkout} to {source.commit}"
+    git = surroundings.git
     try:
-        surroundings.git.switch_to(source.checkout, source.commit)
-    except SwitchError as error:
+        renamed = renamed_skill_files(source)
+        if renamed:
+            git.restore(source.checkout, renamed)
+        git.switch_to(source.checkout, source.commit)
+    except (SwitchError, GitError) as error:
         raise SwitchError(f"{step}: could not switch {target}: {error}") from error
     surroundings.report(f"{step}: switched {target}")
 

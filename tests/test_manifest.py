@@ -99,6 +99,20 @@ class TestParsingTheManifest:
 
         assert sources[0].exceptions == ()
 
+    def test_rename_gives_skill_folders_the_names_to_borrow_them_under(
+        self, home: Path
+    ) -> None:
+        entry = self.entry(rename={"tdd": "pstack-tdd", "why": "why-2"})
+
+        sources = parse_manifest(json.dumps([entry]), home)
+
+        assert sources[0].renames == (("tdd", "pstack-tdd"), ("why", "why-2"))
+
+    def test_entry_without_rename_renames_nothing(self, home: Path) -> None:
+        sources = parse_manifest(json.dumps([self.entry()]), home)
+
+        assert sources[0].renames == ()
+
     def test_description_is_optional(self, home: Path) -> None:
         entry = self.entry()
         del entry["description"]
@@ -148,6 +162,13 @@ class TestParsingTheManifest:
             ({"except": [""]}, "'except' must be a list of skill folder names"),
             ({"except": ["a/tdd"]}, "'except' must be a list of skill folder names"),
             ({"except": ["*"]}, "'except' must be a list of skill folder names"),
+            ({"rename": ["tdd"]}, "'rename' must map skill folder names"),
+            ({"rename": {"tdd": 7}}, "'rename' must map skill folder names"),
+            ({"rename": {"a/tdd": "b"}}, "'rename' must map skill folder names"),
+            ({"rename": {"*": "b"}}, "'rename' must map skill folder names"),
+            ({"rename": {"tdd": ""}}, "'rename' must map skill folder names"),
+            ({"rename": {"tdd": "a/b"}}, "'rename' must map skill folder names"),
+            ({"rename": {"tdd": "My TDD"}}, "'rename' must map skill folder names"),
         ],
     )
     def test_invalid_entry_is_rejected(

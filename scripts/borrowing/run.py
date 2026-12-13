@@ -23,6 +23,7 @@ from borrowing.git_checkouts import CloneError, GitError, SwitchError
 from borrowing.ignore_file import IgnoreFileError
 from borrowing.plan import Borrowing, cannot_be_ignored, plan_borrowing
 from borrowing.skill_offers import UnsearchableError
+from borrowing.skill_renames import RenameError
 from borrowing.skill_sources import SkillSource
 from borrowing.source_checkouts import inspect_checkouts
 from shared.link_plans import LinkError
@@ -68,6 +69,7 @@ def _carry_through(
             created.
         GitError: If git gave no answer. No link was created.
         UnsearchableError: If a skill source's checkout cannot be searched.
+        RenameError: If a skill cannot be renamed after all.
         LinkError: If a link cannot be created. The ignore file may then
             hold patterns for links that do not exist yet, which is harmless.
     """
@@ -150,7 +152,7 @@ def borrow_skills(
         stopped = (cannot_be_ignored(error),)
     except GitError as error:
         stopped = (could_not_ask_git(error),)
-    except (UnsearchableError, LinkError) as error:
+    except (UnsearchableError, RenameError, LinkError) as error:
         stopped = (f"Stopped: {error}", DONE_SO_FAR_IS_KEPT)
     else:
         took = elapsed(surroundings.clock() - started)

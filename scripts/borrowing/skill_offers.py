@@ -2,7 +2,7 @@
 
 An offer is read from a skill source's checkout, which must exist. It says
 which skill folders to borrow, which were left out as exceptions, and which
-skills entries and exceptions matched nothing.
+skills entries, exceptions, and renames matched nothing.
 """
 
 from dataclasses import dataclass
@@ -28,6 +28,8 @@ class Offer:
         unmatched: The skills entries that found no skill folder.
         unused_exceptions: The exceptions that no skill folder found has,
             as a misspelt one would be.
+        unused_renames: The skill folder names to rename that no skill folder
+            to borrow has.
     """
 
     source: SkillSource
@@ -35,6 +37,7 @@ class Offer:
     left_out: tuple[Path, ...]
     unmatched: tuple[str, ...]
     unused_exceptions: tuple[str, ...]
+    unused_renames: tuple[str, ...] = ()
 
     @property
     def missing_reasons(self) -> tuple[str, ...]:
@@ -60,6 +63,14 @@ class Offer:
             f"nothing to leave out: {self.source.name} has no skill folder "
             f"named {name!r}"
             for name in self.unused_exceptions
+        )
+
+    @property
+    def unused_rename_lines(self) -> tuple[str, ...]:
+        """Report each rename that renamed nothing."""
+        return tuple(
+            f"nothing to rename: {self.source.name} has no skill folder named {name!r}"
+            for name in self.unused_renames
         )
 
 
@@ -111,10 +122,13 @@ def offer_of(source: SkillSource) -> Offer:
     # Two entries can name one folder; it is still one skill.
     distinct = tuple(dict.fromkeys(matched))
     names = {folder.name for folder in distinct}
+    to_borrow = tuple(f for f in distinct if f.name not in source.exceptions)
+    borrowed = {folder.name for folder in to_borrow}
     return Offer(
         source=source,
-        to_borrow=tuple(f for f in distinct if f.name not in source.exceptions),
+        to_borrow=to_borrow,
         left_out=tuple(f for f in distinct if f.name in source.exceptions),
         unmatched=tuple(unmatched),
         unused_exceptions=tuple(n for n in source.exceptions if n not in names),
+        unused_renames=tuple(n for n, _ in source.renames if n not in borrowed),
     )

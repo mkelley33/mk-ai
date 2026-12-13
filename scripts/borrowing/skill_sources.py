@@ -71,6 +71,8 @@ class SkillSource:
         skills: Which folders of the checkout are the skills to borrow.
         exceptions: Names of skill folders to leave out of what ``skills``
             matches.
+        renames: Names of skill folders, each paired with the name its skill
+            is borrowed under instead.
     """
 
     name: str
@@ -80,3 +82,8 @@ class SkillSource:
     checkout: Path
     skills: tuple[SkillsEntry, ...]
     exceptions: tuple[str, ...] = ()
+    renames: tuple[tuple[str, str], ...] = ()
+
+    def link_name(self, folder_name: str) -> str:
+        """Give the name a skill folder is borrowed under: its own unless renamed."""
+        return dict(self.renames).get(folder_name, folder_name)
