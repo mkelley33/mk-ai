@@ -55,36 +55,61 @@ type Report = Callable[[str], None]
 
 
 @dataclass(frozen=True)
-class _Missing:
-    """A skill source whose checkout folder is free: it is yet to be cloned."""
+class _Unblocked:
+    """A skill source whose checkout folder is free, or holds its clone.
+
+    Attributes:
+        source: The skill source.
+        has_clone: Whether the clone is there. If not, it is yet to be made.
+    """
 
     source: SkillSource
-
-
-@dataclass(frozen=True)
-class _Cloned:
-    """A skill source whose checkout folder holds a clone of its repository."""
-
-    source: SkillSource
+    has_clone: bool
 
 
 @dataclass(frozen=True)
 class _Blocked:
-    """A skill source whose checkout folder holds something else.
+    """What is in the way of a skill source whose checkout folder is taken.
 
     Attributes:
-        source: The skill source.
-        blocker: What is in the way of its checkout.
+        blocker: What its checkout folder holds instead of its clone.
     """
 
-    source: SkillSource
     blocker: str
 
 
-# What occupies a skill source's checkout folder. Only a blocked one has a
-# blocker, and only one that is not blocked can be handed on to be cloned.
-type _Unblocked = _Missing | _Cloned
-type _CheckoutInspection = _Unblocked | _Blocked
+@dataclass(frozen=True)
+class _Checkouts:
+    """What occupies the checkout folder of every skill source.
+
+    The blocked are told apart from the rest once, when this is made. Only a
+    blocked one has a blocker, and only the others can be handed on to be
+    cloned.
+
+    Attributes:
+        unblocked: The skill sources whose checkout is free or cloned, in the
+            order they were listed.
+        blockers: What is in the way of the checkout of each of the others.
+    """
+
+    unblocked: tuple[_Unblocked, ...]
+    blockers: tuple[str, ...]
+
+    @property
+    def cloned(self) -> tuple[SkillSource, ...]:
+        """The skill sources whose checkouts are there to be read."""
+        return tuple(
+            unblocked.source for unblocked in self.unblocked if unblocked.has_clone
+        )
+
+    @property
+    def refusal(self) -> tuple[str, ...]:
+        """The lines that refuse the run, or none when no checkout is blocked."""
+        return refusal(
+            "Nothing was cloned or linked. Move these out of the way and run it again:",
+            CONFLICT_LABEL,
+            self.blockers,
+        )
 
 
 @dataclass(frozen=True)
@@ -134,21 +159,38 @@ class _SkillFolders:
         )
 
 
-def _inspect_checkout(source: SkillSource, git: Git) -> _CheckoutInspection:
+def _inspect_checkout(source: SkillSource, git: Git) -> _Unblocked | _Blocked:
     """Report whether a skill source's checkout is missing, cloned, or blocked."""
     checkout = source.checkout
     if not checkout.exists() and not checkout.is_symlink():
-        return _Missing(source)
+        return _Unblocked(source, has_clone=False)
     if not checkout.is_dir():
-        return _Blocked(source, f"{checkout} is not a folder")
+        return _Blocked(f"{checkout} is not a folder")
     origin = git.origin_of(checkout)
     if origin is None:
-        return _Blocked(source, f"{checkout} is not a checkout of {source.repository}")
+        return _Blocked(f"{checkout} is not a checkout of {source.repository}")
     if origin != source.repository:
         return _Blocked(
-            source, f"{checkout} is a checkout of {origin}, not {source.repository}"
+            f"{checkout} is a checkout of {origin}, not {source.repository}"
         )
-    return _Cloned(source)
+    return _Unblocked(source, has_clone=True)
+
+
+def _inspect_checkouts(sources: Sequence[SkillSource], git: Git) -> _Checkouts:
+    """Report what occupies the checkout folder of each skill source."""
+    inspections = tuple(_inspect_checkout(source, git) for source in sources)
+    return _Checkouts(
+        unblocked=tuple(
+            inspection
+            for inspection in inspections
+            if isinstance(inspection, _Unblocked)
+        ),
+        blockers=tuple(
+            inspection.blocker
+            for inspection in inspections
+            if isinstance(inspection, _Blocked)
+        ),
+    )
 
 
 def _can_be_borrowed(folder: Path) -> bool:
@@ -371,7 +413,7 @@ def _refused(*lines: str) -> Result:
 
 
 def _clone_missing(
-    inspections: Sequence[_Unblocked],
+    unblocked: Sequence[_Unblocked],
     git: Git,
     *,
     dry_run: bool,
@@ -389,10 +431,10 @@ def _clone_missing(
             it took. The checkouts cloned before it are kept.
     """
     cloned: list[SkillSource] = []
-    for position, inspection in enumerate(inspections, start=1):
-        source = inspection.source
-        step = f"[{position}/{len(inspections)}] {source.name}"
-        if isinstance(inspection, _Cloned):
+    for position, inspected in enumerate(unblocked, start=1):
+        source = inspected.source
+        step = f"[{position}/{len(unblocked)}] {source.name}"
+        if inspected.has_clone:
             report(f"{step}: already cloned at {source.checkout}")
             cloned.append(source)
             continue
@@ -457,37 +499,22 @@ def borrow_skills(
             finishes the job.
     """
     started = clock()
-    inspections = tuple(_inspect_checkout(source, git) for source in sources)
-    blocked = refusal(
-        "Nothing was cloned or linked. Move these out of the way and run it again:",
-        CONFLICT_LABEL,
-        [
-            inspection.blocker
-            for inspection in inspections
-            if isinstance(inspection, _Blocked)
-        ],
-    )
+    checkouts = _inspect_checkouts(sources, git)
 
     def plan(readable: Sequence[SkillSource]) -> _Borrowing:
         """Decide what the run would do, reading only ``readable`` checkouts."""
         unread = tuple(source for source in sources if source not in readable)
         return _plan_borrowing(checkout, readable, unread)
 
-    unblocked = tuple(
-        inspection for inspection in inspections if not isinstance(inspection, _Blocked)
-    )
-    already_cloned = tuple(
-        inspection.source for inspection in unblocked if isinstance(inspection, _Cloned)
-    )
-    borrowing = plan(already_cloned)
-    in_the_way = (*blocked, *borrowing.refusal)
+    borrowing = plan(checkouts.cloned)
+    in_the_way = (*checkouts.refusal, *borrowing.refusal)
     if in_the_way:
         return _refused(*in_the_way)
     try:
         cloned = _clone_missing(
-            unblocked, git, dry_run=dry_run, clock=clock, report=report
+            checkouts.unblocked, git, dry_run=dry_run, clock=clock, report=report
         )
-        if cloned != already_cloned:
+        if cloned != checkouts.cloned:
             borrowing = plan(cloned)
             if borrowing.refusal:
                 return _refused(*borrowing.refusal)
