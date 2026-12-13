@@ -80,3 +80,23 @@ Ask for approval before:
 - Adding new dependencies (`uv add`)
 - Deleting files
 - Running `git commit` or `git push`
+
+## Lessons
+
+- **Read what an entry point reaches before running a new test of it.** A test
+  written first runs against the code as it stands. A test of a `main` that is
+  still wired to the real home folder, the shipped manifest, or the network
+  uses them: one such run cloned four real repositories into a temp folder.
+  Make the first failing run one that cannot reach real state, for example by
+  passing an option the entry point does not accept yet.
+- **Order two changes so that a failure between them leaves the harmless
+  half.** A step that created links and then wrote the patterns ignoring them
+  left unignored links behind when the write failed. Written the other way
+  round, the worst a failure leaves is a pattern that ignores nothing. Decide
+  the order by asking what remains if the second change never happens.
+- **Follow a relative path from the folder it belongs to, and test it from
+  another working folder.** `Path.resolve()` follows a relative path from the
+  folder the program was started in. A link's relative target was compared
+  that way, so whether a link counted as in place depended on where the script
+  was run, and every test passed because none used a relative target. A test
+  of a rule about paths changes the working folder first.

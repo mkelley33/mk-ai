@@ -1,5 +1,6 @@
 """Tests for linking and unlinking this repository's agent files."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -172,6 +173,21 @@ class TestLinking:
         assert all(line.startswith("already linked: ") for line in result.lines)
         assert existing_links(home) == link_destinations(home)
 
+    def test_claude_link_made_by_hand_with_a_full_path_is_already_linked(
+        self, checkout: Path, home: Path
+    ) -> None:
+        run(checkout, home)
+        by_hand = home / ".claude" / "skills" / "mk-pr"
+        by_hand.unlink()
+        by_hand.symlink_to(home / ".agents" / "skills" / "mk-pr")
+
+        result = run(checkout, home)
+
+        assert result.exit_code == 0
+        assert f"already linked: {by_hand} -> ../../.agents/skills/mk-pr" in (
+            result.lines
+        )
+
     def test_running_again_links_a_skill_added_since(
         self, checkout: Path, home: Path
     ) -> None:
@@ -183,6 +199,23 @@ class TestLinking:
         new_link = home / ".claude" / "skills" / "mk-new"
         assert result.exit_code == 0
         assert (new_link / "SKILL.md").read_text() == "# mk-new\n"
+
+    def test_home_folder_that_cannot_be_written_stops_linking_and_says_why(
+        self, checkout: Path, home: Path
+    ) -> None:
+        claude = home / ".claude"
+        claude.mkdir()
+        claude.chmod(0o555)
+
+        try:
+            result = run(checkout, home)
+        finally:
+            claude.chmod(0o755)
+
+        assert result.exit_code == 1
+        assert any(str(claude / "CLAUDE.md") in line for line in result.lines)
+        assert (home / ".agents" / "skills").is_symlink()
+        assert any("kept" in line for line in result.lines)
 
 
 class TestLinkingConflicts:
@@ -432,6 +465,86 @@ class TestUnlinking:
 
         assert other_link.readlink() == elsewhere
         assert f"left alone: {other_link} is a link to {elsewhere}" in result.lines
+
+    def test_unlinking_does_not_judge_a_link_from_the_working_folder(
+        self,
+        checkout: Path,
+        home: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        working_folder = tmp_path / "work" / "a" / "b"
+        working_folder.mkdir(parents=True)
+        unrelated = tmp_path / "work" / ".agents" / "skills" / "mk-pr"
+        unrelated.mkdir(parents=True)
+        other_link = home / ".claude" / "skills" / "mk-pr"
+        other_link.parent.mkdir(parents=True)
+        other_link.symlink_to(unrelated)
+        monkeypatch.chdir(working_folder)
+
+        result = run(checkout, home, unlink=True)
+
+        assert other_link.readlink() == unrelated
+        assert f"left alone: {other_link} is a link to {unrelated}" in result.lines
+
+    def test_unlinking_leaves_a_link_made_by_hand_to_the_same_place_alone(
+        self, checkout: Path, home: Path
+    ) -> None:
+        run(checkout, home)
+        by_hand = home / ".claude" / "skills" / "mk-pr"
+        by_hand.unlink()
+        full_path = home / ".agents" / "skills" / "mk-pr"
+        by_hand.symlink_to(full_path)
+
+        result = run(checkout, home, unlink=True)
+
+        assert by_hand.readlink() == full_path
+        assert any(
+            line.startswith(f"left alone: {by_hand} is a link to {full_path}")
+            for line in result.lines
+        )
+
+    def test_dry_run_of_unlinking_does_not_offer_to_remove_a_link_made_by_hand(
+        self, checkout: Path, home: Path
+    ) -> None:
+        run(checkout, home)
+        by_hand = home / ".agents" / "skills"
+        by_hand.unlink()
+        by_hand.symlink_to(Path("..") / ".." / "checkout" / ".agents" / "skills")
+        assert by_hand.resolve() == (checkout / ".agents" / "skills").resolve()
+
+        result = run(checkout, home, unlink=True, dry_run=True)
+
+        assert f"would unlink: {by_hand}" not in result.lines
+        assert any(line.startswith(f"left alone: {by_hand}") for line in result.lines)
+
+    def test_unlinking_leaves_a_link_spelled_with_a_trailing_slash_alone(
+        self, checkout: Path, home: Path
+    ) -> None:
+        run(checkout, home)
+        by_hand = home / ".agents" / "skills"
+        by_hand.unlink()
+        spelled = f"{checkout / '.agents' / 'skills'}/"
+        os.symlink(spelled, by_hand)
+
+        result = run(checkout, home, unlink=True)
+
+        assert os.readlink(by_hand) == spelled
+        assert any(line.startswith(f"left alone: {by_hand}") for line in result.lines)
+
+    def test_unlinking_leaves_a_link_spelled_with_spare_steps_alone(
+        self, checkout: Path, home: Path
+    ) -> None:
+        run(checkout, home)
+        by_hand = home / ".claude" / "CLAUDE.md"
+        by_hand.unlink()
+        spelled = ".././.agents//AGENTS.md"
+        os.symlink(spelled, by_hand)
+
+        result = run(checkout, home, unlink=True, dry_run=True)
+
+        assert f"would unlink: {by_hand}" not in result.lines
+        assert any(line.startswith(f"left alone: {by_hand}") for line in result.lines)
 
 
 class TestUnlinkingStaleSkillLinks:

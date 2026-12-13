@@ -51,6 +51,11 @@ nothing, lists every conflict, and exits with status 1.
 Move or rename each item it lists (for example
 `mv ~/.claude/CLAUDE.md ~/.claude/CLAUDE.md.bak`), then run it again.
 
+If a link cannot be created although nothing is in its way, for example
+because a folder may not be written to, the script names the link and exits
+with status 1. The links it created before that one are kept, so running it
+again finishes the job.
+
 ### 5. Options
 
 | Option          | What it does                                           |
@@ -59,9 +64,10 @@ Move or rename each item it lists (for example
 | `--unlink`      | Removes the links instead of creating them.            |
 | `--home <path>` | Uses `<path>` as the home folder in place of your own. |
 
-`--unlink` removes a path only when it is a link pointing exactly where linking
-would point it today. Real files, real folders, and links pointing elsewhere
-are left alone and reported.
+`--unlink` removes a path only when it is a link that stores exactly what
+linking would write there today. Real files, real folders, links leading
+elsewhere, and a link you made by hand to the same place under another
+spelling are left alone and reported.
 
 `--unlink` also removes stale skill links that this script may not have
 created: any link directly inside `~/.claude/skills/` that points to
@@ -79,6 +85,104 @@ first with `--unlink --dry-run`.
   first. They point at the old location, so the script treats them as
   conflicts.
 
+## Third-party skills
+
+Borrowing makes skills kept in other people's repositories appear among this
+repository's skills without copying them here. Each of those repositories is a
+skill source, listed in
+[scripts/third-party-skills.json](scripts/third-party-skills.json):
+
+```json
+[
+  {
+    "name": "matt-pocock",
+    "description": "Matt Pocock's engineering skills",
+    "repository": "git@github.com:mattpocock/skills.git",
+    "branch": "main",
+    "checkout": "~/projects/foss/matt-pocock-skills",
+    "skills": ["skills/engineering/*"]
+  }
+]
+```
+
+| Field         | What it holds                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | A label for the skill source, shown in the output. No two may share one.                                                        |
+| `description` | An optional note for whoever reads the file.                                                                                    |
+| `repository`  | The URL to clone.                                                                                                               |
+| `branch`      | The branch to check out.                                                                                                        |
+| `checkout`    | The folder the clone lives in: an absolute path, or one starting with `~/` for your home folder.                                |
+| `skills`      | Paths inside the checkout: a skill folder, or `<folder>/*` for every skill folder directly inside a folder.                     |
+| `except`      | Optional names of skill folders to leave out of what `skills` finds, for example a skill another skill source already provides. |
+
+A skill folder is one holding a `SKILL.md`, or a `SKILL_DISABLED.md` so that a
+skill you disabled stays borrowed and `/mk-enable-skills` can bring it back.
+Anything else a `<folder>/*` entry finds, such as a README, is skipped.
+
+```bash
+uv run python scripts/borrow_skills.py
+```
+
+It works through the skill sources in order, numbering each one as a step:
+
+1. **Clones** the repository into its checkout when that folder does not exist,
+   fetching only the latest commit of the branch. Git's own progress meter
+   shows while it runs, followed by how long the clone took. A checkout that
+   already exists is left exactly as it is, and is never pulled.
+2. **Links** each skill folder at `.agents/skills/<folder name>`, printing the
+   full path of the link and of the folder it points to.
+3. **Ignores** each link by adding it to `.gitignore`, because a link to a path
+   on your machine would be broken for anyone else. It does this before it
+   creates the links, and keeps every line the file already has.
+
+Its last lines give the number of skills borrowed, the total elapsed time, and
+the command for the next step; a dry run ends with the elapsed time alone, and
+so does a run that was stopped. Borrowed skills reach `~/.agents/skills` at
+once; run `scripts/link_agent_files.py` again so Claude gets a link for each
+one too.
+
+Running it again is safe: what is already cloned, linked, and ignored is left
+alone and reported as such.
+
+- **If it reports conflicts.** A checkout folder that holds something other
+  than a clone of its repository stops the run before anything is cloned. A
+  path in `.agents/skills/` that already holds a file, a folder, or a link
+  pointing somewhere else stops it before any link is created, as do two skill
+  sources offering a skill of the same name, and a `skills` entry that matches
+  no skill folder. Whatever of this can be seen before cloning stops the run
+  before anything is cloned. What a skill source holds cannot be seen until
+  it is cloned, so a problem only its clone reveals stops the run after that
+  clone. It lists everything in the way that it can see, a `.gitignore` it
+  cannot use included, and exits with status 1. A skill of this repository is
+  never replaced. To settle a clash between two skill sources, name the skill
+  under `except` in the one that should not provide it; the run reports it as
+  left out. A name under `except` that no skill folder has is reported as
+  well, since it is most likely misspelt.
+- **If `.gitignore` cannot be used**, nothing is linked and it exits with
+  status 1. That is a `.gitignore` it cannot read or write, or a link that git
+  would still not ignore once its pattern is there, because a later `!` line
+  or another ignore file takes it back out. It asks git itself before it
+  creates a link, so the spelling of such a rule does not matter. The patterns
+  it has added by then stay in `.gitignore`, where they do no harm.
+- **If a clone fails**, nothing is linked and it exits with status 1.
+  Checkouts cloned before the failure are kept, so the next run carries on
+  from there.
+- **If a link cannot be created or a folder of skills cannot be listed**,
+  because the folder may not be written to or read, it says what it could not
+  use and exits with status 1. The same goes for git when it cannot be run.
+  What was already cloned, added to `.gitignore`, and linked is kept, so the
+  next run finishes the job.
+- **`--dry-run`** shows what would change without changing anything. It cannot
+  list the skills of a skill source that is not cloned yet, and it does not
+  ask git whether the links would be ignored, so of the rules that take a
+  link back out it notices only a `!` line spelled exactly like the pattern.
+- **`--home <path>`** uses `<path>` as the home folder in place of your own,
+  which is what a leading `~/` in a `checkout` stands for.
+- **Only from the primary checkout.** Like linking, it refuses to run from a
+  linked git worktree, where no agent home would see the links.
+- **To update a skill source**, pull in its checkout yourself. To get its full
+  history, run `git fetch --unshallow` there.
+
 ## Skills
 
 Each skill lives in `.agents/skills/<name>/SKILL.md` and, once linked, is
@@ -92,7 +196,7 @@ your request matches what they do.
 | `/mk-commit`           |                                  | On request                  | Generates a commit message for the current changes with `/mk-commit-message`, then commits those changes using that message.                                                                                                                                                                                                                                                                                                |
 | `/mk-commit-message`   |                                  | On request or automatically | Writes a commit message for the staged, unstaged, and untracked changes: a type-prefixed subject with a gitmoji, plus a body explaining what changed and why. Follows the repository's own commit conventions where it finds them, presents the message ready to paste into a shell, stages the changes if they are not yet staged, and never commits.                                                                      |
 | `/mk-conflicts`        |                                  | On request or automatically | Resolves Git merge and rebase conflicts plan-first. Categorizes every conflicted file, presents a resolution plan for approval, then shows both sides of each conflict with numbered options and applies only the one you choose. Regenerates lock files and other generated files instead of hand-merging them, backs up deleted-modified files, then checks for leftover markers, runs the tests, and commits the result. |
-| `/mk-current-branch`   |                                  | On request or automatically | Keeps all work in the currently checked out branch instead of creating a worktree or switching branches. Overrides any standing instruction to start work in a new worktree.                                                                                                                                                                                                                                                |
+| `/mk-current-branch`   |                                  | On request or automatically | Keeps all work in the currently checked out branch instead of creating a worktree or switching branches, overriding any standing instruction to start work in a new worktree. On the main branch it instead moves uncommitted changes to a new branch, or starts a new worktree when there are none.                                                                                                                        |
 | `/mk-dependabot`       |                                  | On request                  | Fixes the repository's Dependabot vulnerability alerts on a `chore/fix-dependabot-vulnerabilities` branch off the latest main, creating it or, if it exists, merging main into it. Updates each flagged dependency to the latest non-vulnerable version with only the code changes that requires, runs lint, format, type check, and tests, then opens a pull request with `/mk-pr`.                                        |
 | `/mk-detemp`           | `<credited name> <project name>` | On request                  | Finishes a project generated from a template. Sets the credited name throughout the project files, cleans up the README under the given project name, and removes the init-template script and other common template files.                                                                                                                                                                                                 |
 | `/mk-diagrams`         | `[prompt]`                       | On request                  | Generates Mermaid architecture diagrams of the system (frontend, backend, sequence, and user workflows) in `docs/architectural-diagrams/`, each rendered to a landscape PDF page in high-contrast grayscale. The accompanying markdown has a table of contents and explains each diagram, the decision behind it, and its trade-offs.                                                                                       |

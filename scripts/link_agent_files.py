@@ -13,18 +13,34 @@ creates nothing, reports every conflict, and exits with status 1.
 """
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
-from enum import Enum
 from pathlib import Path
 
-DEFAULT_CHECKOUT = Path(__file__).resolve().parents[1]
+from checkout import (
+    DEFAULT_CHECKOUT,
+    SHARED_HOME,
+    SKILLS_FOLDER,
+    skill_names,
+    skills_folder,
+    worktree_refusal,
+)
+from links import Blocked, Link, LinkError, create_links, inspect_link, plan_links
+from result import (
+    EXIT_OK,
+    EXIT_REFUSED,
+    MISSING_LABEL,
+    Result,
+    print_result,
+    refusal,
+)
 
-SHARED_HOME = ".agents"
+LINKS_SO_FAR_ARE_KEPT = (
+    "The links created before it are kept, so fix the problem and run it again."
+)
+
 CLAUDE_HOME = ".claude"
-SKILLS_FOLDER = "skills"
-SKILL_FILE = "SKILL.md"
 USER_AGENTS_SOURCE = "USER_AGENTS.md"
 USER_AGENTS_LINK = "AGENTS.md"
 CLAUDE_INSTRUCTIONS_LINK = "CLAUDE.md"
@@ -34,82 +50,6 @@ COMPANION_FILE = "CRITICAL_THINKING_PARTNER.md"
 SHARED_HOME_FROM_CLAUDE = Path("..") / SHARED_HOME
 # What a link inside the Claude skills folder stores to reach a shared skill.
 SHARED_SKILLS_FROM_CLAUDE_SKILLS = Path("..") / ".." / SHARED_HOME / SKILLS_FOLDER
-
-GIT_ENTRY = ".git"
-GIT_DIR_PREFIX = "gitdir:"
-GIT_WORKTREES_FOLDER = "worktrees"
-
-EXIT_OK = 0
-EXIT_REFUSED = 1
-
-
-@dataclass(frozen=True)
-class Link:
-    """A symbolic link to create: where it lives and what it stores."""
-
-    destination: Path
-    target: Path
-
-
-class LinkState(Enum):
-    """What currently occupies a link's destination."""
-
-    MISSING = "missing"
-    LINKED = "linked"
-    BLOCKED = "blocked"
-
-
-@dataclass(frozen=True)
-class Inspection:
-    """The state of one link's destination, with the blocker if there is one."""
-
-    link: Link
-    state: LinkState
-    blocker: str = ""
-
-
-@dataclass(frozen=True)
-class Result:
-    """The outcome of one run: an exit code and the lines to report."""
-
-    exit_code: int
-    lines: tuple[str, ...]
-
-
-def primary_checkout_for(checkout: Path) -> Path | None:
-    """Find the primary checkout that ``checkout`` is a linked worktree of.
-
-    Args:
-        checkout: The root folder of a checkout of this repository.
-
-    Returns:
-        The primary checkout's root, or ``None`` when ``checkout`` is not a
-        linked worktree (it is the primary checkout, or has no git data).
-    """
-    git_entry = checkout / GIT_ENTRY
-    if not git_entry.is_file():
-        return None
-    for line in git_entry.read_text(encoding="utf-8").splitlines():
-        if not line.startswith(GIT_DIR_PREFIX):
-            continue
-        git_dir = (checkout / line.removeprefix(GIT_DIR_PREFIX).strip()).resolve()
-        if git_dir.parent.name == GIT_WORKTREES_FOLDER:
-            return git_dir.parent.parent.parent
-    return None
-
-
-def skill_names(checkout: Path) -> tuple[str, ...]:
-    """List the skills in ``checkout``: folders that hold a skill file."""
-    skills = checkout / SHARED_HOME / SKILLS_FOLDER
-    if not skills.is_dir():
-        return ()
-    return tuple(
-        sorted(
-            folder.name
-            for folder in skills.iterdir()
-            if (folder / SKILL_FILE).is_file()
-        )
-    )
 
 
 def desired_links(checkout: Path, home: Path) -> tuple[Link, ...]:
@@ -131,7 +71,7 @@ def desired_links(checkout: Path, home: Path) -> tuple[Link, ...]:
     fixed = (
         Link(shared / USER_AGENTS_LINK, source / USER_AGENTS_SOURCE),
         Link(shared / COMPANION_FILE, source / COMPANION_FILE),
-        Link(shared / SKILLS_FOLDER, source / SKILLS_FOLDER),
+        Link(shared / SKILLS_FOLDER, skills_folder(checkout)),
         Link(
             claude / CLAUDE_INSTRUCTIONS_LINK,
             SHARED_HOME_FROM_CLAUDE / USER_AGENTS_LINK,
@@ -143,34 +83,6 @@ def desired_links(checkout: Path, home: Path) -> tuple[Link, ...]:
         for name in skill_names(checkout)
     )
     return fixed + skills
-
-
-def _blocking_ancestor(destination: Path) -> Path | None:
-    """Find the nearest existing ancestor if it cannot hold ``destination``."""
-    for ancestor in destination.parents:
-        if ancestor.is_symlink() or ancestor.exists():
-            return None if ancestor.is_dir() else ancestor
-    return None
-
-
-def inspect_link(link: Link) -> Inspection:
-    """Report whether ``link`` is missing, already in place, or blocked."""
-    destination = link.destination
-    ancestor = _blocking_ancestor(destination)
-    if ancestor is not None:
-        return Inspection(link, LinkState.BLOCKED, f"{ancestor} is not a directory")
-    if destination.is_symlink():
-        stored = destination.readlink()
-        if stored == link.target:
-            return Inspection(link, LinkState.LINKED)
-        return Inspection(
-            link, LinkState.BLOCKED, f"{destination} is a link to {stored}"
-        )
-    if destination.is_dir():
-        return Inspection(link, LinkState.BLOCKED, f"{destination} is a directory")
-    if destination.exists():
-        return Inspection(link, LinkState.BLOCKED, f"{destination} is a file")
-    return Inspection(link, LinkState.MISSING)
 
 
 def stale_skill_links(home: Path, owned: frozenset[Path]) -> tuple[Path, ...]:
@@ -203,12 +115,6 @@ def stale_skill_links(home: Path, owned: frozenset[Path]) -> tuple[Path, ...]:
     )
 
 
-def _create(link: Link) -> None:
-    """Create ``link``, along with any missing folders above it."""
-    link.destination.parent.mkdir(parents=True, exist_ok=True)
-    link.destination.symlink_to(link.target)
-
-
 def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
     """Create every missing link, or nothing at all if anything is in the way.
 
@@ -219,61 +125,42 @@ def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
 
     Returns:
         Exit code 0 with one line per link, or exit code 1 with one line per
-        missing source or conflict, in which case nothing was created.
+        missing source or conflict, in which case nothing was created. A link
+        that cannot be created after all, though nothing was in its way, also
+        ends the run with exit code 1; the links created before it stay.
     """
     links = desired_links(checkout, home)
-    missing_sources = tuple(
-        link.target
-        for link in links
-        if link.target.is_absolute() and not link.target.exists()
+    missing_sources = refusal(
+        "Nothing was linked. This checkout does not hold every agent file:",
+        MISSING_LABEL,
+        [
+            f"{link.target} is not in this checkout"
+            for link in links
+            if link.target.is_absolute() and not link.target.exists()
+        ],
     )
     if missing_sources:
-        return Result(
-            EXIT_REFUSED,
-            (
-                "Nothing was linked. This checkout does not hold every agent file:",
-                *(
-                    f"missing: {path} is not in this checkout"
-                    for path in missing_sources
-                ),
-            ),
-        )
+        return Result(EXIT_REFUSED, missing_sources)
 
-    inspections = tuple(inspect_link(link) for link in links)
-    conflicts = tuple(
-        inspection.blocker
-        for inspection in inspections
-        if inspection.state is LinkState.BLOCKED
-    )
-    if conflicts:
-        return Result(
-            EXIT_REFUSED,
-            (
-                "Nothing was linked. Move these out of the way and run it again:",
-                *dict.fromkeys(f"conflict: {blocker}" for blocker in conflicts),
-            ),
-        )
-
-    verb = "would link" if dry_run else "linked"
-    lines: list[str] = []
-    for inspection in inspections:
-        link = inspection.link
-        if inspection.state is LinkState.LINKED:
-            lines.append(f"already linked: {link.destination} -> {link.target}")
-            continue
-        if not dry_run:
-            _create(link)
-        lines.append(f"{verb}: {link.destination} -> {link.target}")
-    return Result(EXIT_OK, tuple(lines))
+    plan = plan_links(links)
+    if plan.conflicts:
+        return Result(EXIT_REFUSED, plan.refusal)
+    if not dry_run:
+        try:
+            create_links(plan)
+        except LinkError as error:
+            return Result(EXIT_REFUSED, (f"Stopped: {error}", LINKS_SO_FAR_ARE_KEPT))
+    return Result(EXIT_OK, plan.lines(dry_run=dry_run))
 
 
 def unlink_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
     """Remove the links linking creates, and stale Claude skill links.
 
-    A destination is removed only when it is a link storing exactly what
-    linking would store today. Real files, real folders, and links pointing
-    elsewhere are left alone and reported. See ``stale_skill_links`` for the
-    dangling links that are also removed.
+    A destination is removed only when it is a link that stores exactly what
+    linking would write there today. Real files, real folders, links pointing
+    elsewhere, and a link that leads to the same place under another spelling,
+    as one made by hand may, are left alone and reported.
+    See ``stale_skill_links`` for the dangling links that are also removed.
 
     Args:
         checkout: The root folder of the primary checkout.
@@ -296,11 +183,20 @@ def unlink_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
     lines: list[str] = []
     for inspection in inspections:
         destination = inspection.link.destination
-        if inspection.state is LinkState.MISSING:
+        if isinstance(inspection, Blocked):
+            lines.append(f"left alone: {inspection.blocker}")
+            continue
+        if not inspection.in_place:
             lines.append(f"not linked: {destination}")
             continue
-        if inspection.state is LinkState.BLOCKED:
-            lines.append(f"left alone: {inspection.blocker}")
+        # The text of the link is compared, not a path made from it: a path
+        # drops a trailing slash and spare steps, which linking never writes.
+        stored = os.readlink(destination)
+        if stored != os.fspath(inspection.link.target):
+            lines.append(
+                f"left alone: {destination} is a link to {stored}, which is not "
+                "how linking writes it"
+            )
             continue
         if not dry_run:
             destination.unlink()
@@ -328,15 +224,9 @@ def run(
         is refused in every mode, because its links would break once the
         worktree is removed.
     """
-    primary_checkout = primary_checkout_for(checkout)
-    if primary_checkout is not None:
-        return Result(
-            EXIT_REFUSED,
-            (
-                f"Refusing to run from a linked worktree: {checkout}",
-                f"Run it from the primary checkout instead: {primary_checkout}",
-            ),
-        )
+    wrong_checkout = worktree_refusal(checkout)
+    if wrong_checkout:
+        return Result(EXIT_REFUSED, wrong_checkout)
     if unlink:
         return unlink_agent_files(checkout, home, dry_run=dry_run)
     return link_agent_files(checkout, home, dry_run=dry_run)
@@ -381,16 +271,14 @@ def main(
     """
     arguments = _parse_arguments(argv)
     home = Path.home() if arguments.home is None else arguments.home
-    result = run(
-        checkout,
-        home.expanduser().absolute(),
-        unlink=arguments.unlink,
-        dry_run=arguments.dry_run,
+    return print_result(
+        run(
+            checkout,
+            home.expanduser().absolute(),
+            unlink=arguments.unlink,
+            dry_run=arguments.dry_run,
+        )
     )
-    stream = sys.stdout if result.exit_code == EXIT_OK else sys.stderr
-    for line in result.lines:
-        print(line, file=stream)
-    return result.exit_code
 
 
 if __name__ == "__main__":

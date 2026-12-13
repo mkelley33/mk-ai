@@ -1,0 +1,35 @@
+[
+  {
+    "name": "archify",
+    "description": "tt-a1i skill to make architecture, workflow, and data-flow diagrams as standalone HTML",
+    "repository": "git@github.com:tt-a1i/archify.git",
+    "branch": "main",
+    "checkout": "~/projects/foss/archify-skills",
+    "skills": ["archify"]
+  },
+  {
+    "name": "matt-pocock",
+    "description": "Matt Pocock's engineering skills",
+    "repository": "git@github.com:mattpocock/skills.git",
+    "branch": "main",
+    "checkout": "~/projects/foss/matt-pocock-skills",
+    "skills": ["skills/engineering/*"]
+  },
+  {
+    "name": "pstack",
+    "description": "Lauren Tan aka pstack skills from cursor, note that some are cursor specific",
+    "repository": "org-126759922@github.com:cursor/plugins.git",
+    "branch": "main",
+    "checkout": "~/projects/foss/pstack-skills",
+    "skills": ["pstack/skills/*"],
+    "except": ["tdd"]
+  },
+  {
+    "name": "caveman",
+    "description": "Julius Brussee's caveman's skills",
+    "repository": "git@github.com:JuliusBrussee/caveman.git",
+    "branch": "main",
+    "checkout": "~/projects/foss/caveman-skills",
+    "skills": ["skills/*"]
+  }
+]

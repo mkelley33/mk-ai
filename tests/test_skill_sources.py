@@ -1,0 +1,179 @@
+"""Tests for reading skill sources out of a manifest."""
+
+import json
+from pathlib import Path, PurePosixPath
+
+import pytest
+from checkout import DEFAULT_CHECKOUT
+from skill_sources import (
+    MANIFEST,
+    ManifestError,
+    SkillsEntry,
+    SkillSource,
+    parse_manifest,
+)
+
+ARCHIFY_URL = "git@example.com:someone/archify.git"
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    """A home folder for checkouts to sit under. Reading creates nothing in it."""
+    return tmp_path / "home"
+
+
+class TestParsingTheManifest:
+    """Reading the list of skill sources."""
+
+    def entry(self, **changes: object) -> dict[str, object]:
+        """Build a valid manifest entry, with ``changes`` applied."""
+        return {
+            "name": "archify",
+            "description": "Diagrams",
+            "repository": ARCHIFY_URL,
+            "branch": "main",
+            "checkout": "~/foss/archify-skills",
+            "skills": ["archify"],
+        } | changes
+
+    def test_entry_becomes_a_skill_source(self, home: Path) -> None:
+        sources = parse_manifest(json.dumps([self.entry()]), home)
+
+        assert sources == (
+            SkillSource(
+                name="archify",
+                repository=ARCHIFY_URL,
+                branch="main",
+                checkout=home / "foss" / "archify-skills",
+                skills=(
+                    SkillsEntry(
+                        "archify", PurePosixPath("archify"), every_folder_inside=False
+                    ),
+                ),
+            ),
+        )
+
+    def test_entry_ending_in_a_star_means_every_skill_folder_inside(
+        self, home: Path
+    ) -> None:
+        entry = self.entry(skills=["skills/engineering/*"])
+
+        sources = parse_manifest(json.dumps([entry]), home)
+
+        assert sources[0].skills == (
+            SkillsEntry(
+                "skills/engineering/*",
+                PurePosixPath("skills/engineering"),
+                every_folder_inside=True,
+            ),
+        )
+
+    def test_lone_star_means_every_skill_folder_at_the_checkout_root(
+        self, home: Path
+    ) -> None:
+        sources = parse_manifest(json.dumps([self.entry(skills=["*"])]), home)
+
+        assert sources[0].skills == (
+            SkillsEntry("*", PurePosixPath("."), every_folder_inside=True),
+        )
+
+    def test_absolute_checkout_is_kept_as_written(
+        self, home: Path, tmp_path: Path
+    ) -> None:
+        elsewhere = tmp_path / "elsewhere"
+
+        sources = parse_manifest(
+            json.dumps([self.entry(checkout=str(elsewhere))]), home
+        )
+
+        assert sources[0].checkout == elsewhere
+
+    def test_except_names_the_skill_folders_to_leave_out(self, home: Path) -> None:
+        entry = self.entry(**{"except": ["tdd", "why"]})
+
+        sources = parse_manifest(json.dumps([entry]), home)
+
+        assert sources[0].exceptions == ("tdd", "why")
+
+    def test_entry_without_except_leaves_nothing_out(self, home: Path) -> None:
+        sources = parse_manifest(json.dumps([self.entry()]), home)
+
+        assert sources[0].exceptions == ()
+
+    def test_description_is_optional(self, home: Path) -> None:
+        entry = self.entry()
+        del entry["description"]
+
+        assert len(parse_manifest(json.dumps([entry]), home)) == 1
+
+    def test_empty_manifest_has_no_skill_sources(self, home: Path) -> None:
+        assert parse_manifest("[]", home) == ()
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("{not json", "not valid JSON"),
+            ('{"name": "archify"}', "must be a list"),
+            ('["archify"]', "must be an object"),
+        ],
+    )
+    def test_malformed_manifest_is_rejected(
+        self, home: Path, text: str, expected: str
+    ) -> None:
+        with pytest.raises(ManifestError, match=expected):
+            parse_manifest(text, home)
+
+    @pytest.mark.parametrize(
+        ("changes", "expected"),
+        [
+            ({"target": ".agents/skills/archify"}, "unknown field 'target'"),
+            ({"name": ""}, "'name' must be a non-empty string"),
+            ({"repository": 7}, "'repository' must be a non-empty string"),
+            ({"branch": None}, "'branch' must be a non-empty string"),
+            ({"description": 7}, "'description' must be a string"),
+            ({"checkout": "foss/archify"}, "'checkout' must be an absolute path"),
+            ({"skills": []}, "'skills' must be a non-empty list"),
+            ({"skills": "archify"}, "'skills' must be a non-empty list"),
+            ({"skills": [""]}, "is not a path inside the checkout"),
+            ({"skills": ["/etc"]}, "is not a path inside the checkout"),
+            ({"skills": ["../other"]}, "is not a path inside the checkout"),
+            ({"skills": ["skills/*/tdd"]}, "may only end in '/\\*'"),
+            ({"skills": ["skills/eng*"]}, "may only end in '/\\*'"),
+            ({"except": "tdd"}, "'except' must be a list of skill folder names"),
+            ({"except": [7]}, "'except' must be a list of skill folder names"),
+            ({"except": [""]}, "'except' must be a list of skill folder names"),
+            ({"except": ["a/tdd"]}, "'except' must be a list of skill folder names"),
+            ({"except": ["*"]}, "'except' must be a list of skill folder names"),
+        ],
+    )
+    def test_invalid_entry_is_rejected(
+        self, home: Path, changes: dict[str, object], expected: str
+    ) -> None:
+        with pytest.raises(ManifestError, match=expected):
+            parse_manifest(json.dumps([self.entry(**changes)]), home)
+
+    def test_missing_field_is_rejected(self, home: Path) -> None:
+        entry = self.entry()
+        del entry["repository"]
+
+        with pytest.raises(ManifestError, match="'repository' must be a non-empty"):
+            parse_manifest(json.dumps([entry]), home)
+
+    def test_error_names_the_entry(self, home: Path) -> None:
+        entries = [self.entry(), self.entry(name="second", skills=[])]
+
+        with pytest.raises(ManifestError, match="entry 2"):
+            parse_manifest(json.dumps(entries), home)
+
+    def test_two_sources_with_one_name_are_rejected(self, home: Path) -> None:
+        entries = [self.entry(), self.entry()]
+
+        with pytest.raises(ManifestError, match="more than one.*'archify'"):
+            parse_manifest(json.dumps(entries), home)
+
+
+def test_manifest_shipped_with_the_repository_can_be_used(home: Path) -> None:
+    sources = parse_manifest((DEFAULT_CHECKOUT / MANIFEST).read_text(), home)
+
+    assert sources
+    assert all(source.checkout.is_relative_to(home) for source in sources)
