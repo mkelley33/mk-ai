@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from borrow_skills import borrow_skills, main, run
+from borrow_skills import Surroundings, borrow_skills, main, run
 from git_checkouts import CloneError, GitError
 from local_git import run_git
 from skill_sources import SkillsEntry, SkillSource
@@ -162,10 +162,8 @@ class Borrowing:
         result = borrow_skills(
             self.checkout,
             sources,
-            self.git,
+            Surroundings(git=self.git, clock=self.clock, report=self._report),
             dry_run=dry_run,
-            clock=self.clock,
-            report=self._report,
         )
         self.lines.extend(result.lines)
         return result.exit_code
@@ -1035,9 +1033,7 @@ class TestRunningFromTheManifest:
             checkout,
             home,
             manifest,
-            git,
-            clock=FakeClock(),
-            report=self.lines.append,
+            Surroundings(git=git, clock=FakeClock(), report=self.lines.append),
         )
         self.lines.extend(result.lines)
         return result.exit_code

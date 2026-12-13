@@ -49,9 +49,32 @@ from skill_sources import (
 )
 
 LINK_AGENT_FILES_COMMAND = "uv run python scripts/link_agent_files.py"
+CLONES_ARE_KEPT = (
+    "Nothing was linked. Checkouts already cloned are kept, so fix the problem "
+    "and run it again."
+)
 
 type Clock = Callable[[], float]
 type Report = Callable[[str], None]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Surroundings:
+    """What a run reaches outside itself through: git, the time, the screen.
+
+    A run is handed the three together, and a test hands in stand-ins.
+
+    Attributes:
+        git: What clones a repository, names a checkout's origin, and says
+            which paths git would not ignore.
+        clock: Returns the current time in seconds, to measure elapsed time.
+        report: Receives each step of cloning as soon as it is known, so that
+            it stays in order with git's own progress meter.
+    """
+
+    git: Git
+    clock: Clock
+    report: Report
 
 
 @dataclass(frozen=True)
@@ -344,6 +367,14 @@ def _cannot_be_ignored(error: IgnoreFileError) -> str:
     return f"Nothing was linked, because the links cannot be ignored: {error}"
 
 
+def _could_not_ask_git(error: GitError) -> str:
+    """Word the refusal of a run that could not learn what git ignores."""
+    return (
+        "Nothing was linked, because git could not say whether the links are "
+        f"ignored: {error}"
+    )
+
+
 def _named_folders(source: SkillSource) -> tuple[Path, ...]:
     """List the skill folders a skill source names outright, cloned or not.
 
@@ -408,14 +439,15 @@ def _count(number: int, noun: str) -> str:
 
 
 def _clone_missing(
-    unblocked: Sequence[_Unblocked],
-    git: Git,
-    *,
-    dry_run: bool,
-    clock: Clock,
-    report: Report,
+    unblocked: Sequence[_Unblocked], surroundings: Surroundings, *, dry_run: bool
 ) -> tuple[SkillSource, ...]:
     """Clone every missing checkout, reporting one numbered step per source.
+
+    Args:
+        unblocked: The skill sources whose checkout is free or cloned.
+        surroundings: The git that clones, the clock that times each clone,
+            and what receives each step.
+        dry_run: Report each clone that would be made without making it.
 
     Returns:
         The skill sources whose checkouts exist afterwards, which in a dry run
@@ -425,6 +457,7 @@ def _clone_missing(
         CloneError: As soon as one clone fails, naming its step and how long
             it took. The checkouts cloned before it are kept.
     """
+    git, clock, report = surroundings.git, surroundings.clock, surroundings.report
     cloned: list[SkillSource] = []
     for position, inspected in enumerate(unblocked, start=1):
         source = inspected.source
@@ -449,14 +482,25 @@ def _clone_missing(
     return tuple(cloned)
 
 
+def _ending(
+    borrowing: _Borrowing, source_count: int, took: str, *, dry_run: bool
+) -> tuple[str, ...]:
+    """Word the last lines of a run that went through: its summary."""
+    if dry_run:
+        return (f"Dry run finished in {took}: nothing was changed.",)
+    return (
+        f"Borrowed {_count(len(borrowing.link_plan.links), 'skill')} from "
+        f"{_count(source_count, 'skill source')} in {took}.",
+        f"Run `{LINK_AGENT_FILES_COMMAND}` to link them into your agent homes.",
+    )
+
+
 def borrow_skills(
     checkout: Path,
     sources: Sequence[SkillSource],
-    git: Git,
+    surroundings: Surroundings,
     *,
     dry_run: bool,
-    clock: Clock,
-    report: Report,
 ) -> Result:
     """Clone each missing skill source, then link every skill into ``checkout``.
 
@@ -474,12 +518,9 @@ def borrow_skills(
     Args:
         checkout: The root folder of the primary checkout.
         sources: The skill sources to borrow from.
-        git: What clones a repository, names a checkout's origin, and says
-            which paths git would not ignore.
+        surroundings: The git, the clock, and what receives each step of
+            cloning as soon as it is known.
         dry_run: Report what would change without changing anything.
-        clock: Returns the current time in seconds, to measure elapsed time.
-        report: Receives each step of cloning as soon as it is known, so that
-            it stays in order with git's own progress meter.
 
     Returns:
         Exit code 0 with one line per link, exception, and ignore pattern and
@@ -493,8 +534,8 @@ def borrow_skills(
             links that do not exist yet, which is harmless; running it again
             finishes the job.
     """
-    started = clock()
-    checkouts = _inspect_checkouts(sources, git)
+    started = surroundings.clock()
+    checkouts = _inspect_checkouts(sources, surroundings.git)
 
     def plan(readable: Sequence[SkillSource]) -> _Borrowing:
         """Decide what the run would do, reading only ``readable`` checkouts."""
@@ -506,39 +547,22 @@ def borrow_skills(
     if in_the_way:
         return Result(EXIT_REFUSED, in_the_way)
     try:
-        cloned = _clone_missing(
-            checkouts.unblocked, git, dry_run=dry_run, clock=clock, report=report
-        )
+        cloned = _clone_missing(checkouts.unblocked, surroundings, dry_run=dry_run)
         if cloned != checkouts.cloned:
             borrowing = plan(cloned)
             if borrowing.refusal:
                 return Result(EXIT_REFUSED, borrowing.refusal)
         if not dry_run:
-            borrowing.carry_out(git)
+            borrowing.carry_out(surroundings.git)
     except CloneError as error:
-        kept = (
-            "Nothing was linked. Checkouts already cloned are kept, so fix the "
-            "problem and run it again."
-        )
-        return Result(EXIT_REFUSED, (str(error), kept))
+        return Result(EXIT_REFUSED, (str(error), CLONES_ARE_KEPT))
     except IgnoreFileError as error:
         return Result(EXIT_REFUSED, (_cannot_be_ignored(error),))
     except GitError as error:
-        unasked = (
-            "Nothing was linked, because git could not say whether the links "
-            f"are ignored: {error}"
-        )
-        return Result(EXIT_REFUSED, (unasked,))
+        return Result(EXIT_REFUSED, (_could_not_ask_git(error),))
 
-    took = _elapsed(clock() - started)
-    if dry_run:
-        ending: tuple[str, ...] = (f"Dry run finished in {took}: nothing was changed.",)
-    else:
-        ending = (
-            f"Borrowed {_count(len(borrowing.link_plan.links), 'skill')} from "
-            f"{_count(len(sources), 'skill source')} in {took}.",
-            f"Run `{LINK_AGENT_FILES_COMMAND}` to link them into your agent homes.",
-        )
+    took = _elapsed(surroundings.clock() - started)
+    ending = _ending(borrowing, len(sources), took, dry_run=dry_run)
     return Result(EXIT_OK, (*borrowing.lines(dry_run=dry_run), *ending))
 
 
@@ -546,10 +570,8 @@ def run(
     checkout: Path,
     home: Path,
     manifest: Path,
-    git: Git,
+    surroundings: Surroundings,
     *,
-    clock: Clock,
-    report: Report,
     dry_run: bool = False,
 ) -> Result:
     """Borrow the skills of every skill source listed in a manifest file.
@@ -558,10 +580,8 @@ def run(
         checkout: The root folder of the checkout the script belongs to.
         home: The person's home folder.
         manifest: The file listing the skill sources.
-        git: What clones a repository, names a checkout's origin, and says
-            which paths git would not ignore.
-        clock: Returns the current time in seconds, to measure elapsed time.
-        report: Receives each step of cloning as soon as it is known.
+        surroundings: The git, the clock, and what receives each step of
+            cloning as soon as it is known.
         dry_run: Report what would change without changing anything.
 
     Returns:
@@ -592,9 +612,7 @@ def run(
     except ManifestError as error:
         unusable = f"Cannot use the skill sources in {manifest}: {error}"
         return Result(EXIT_REFUSED, (unusable,))
-    return borrow_skills(
-        checkout, sources, git, dry_run=dry_run, clock=clock, report=report
-    )
+    return borrow_skills(checkout, sources, surroundings, dry_run=dry_run)
 
 
 def _print_now(line: str) -> None:
@@ -642,9 +660,7 @@ def main(
             checkout,
             home.expanduser().absolute(),
             checkout / MANIFEST,
-            SubprocessGit(),
-            clock=time.monotonic,
-            report=_print_now,
+            Surroundings(git=SubprocessGit(), clock=time.monotonic, report=_print_now),
             dry_run=arguments.dry_run,
         )
     )
