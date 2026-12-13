@@ -9,6 +9,7 @@ an exit code, which ``endings`` words.
 from collections.abc import Sequence
 from pathlib import Path
 
+from borrowing.carrying_out import carry_out
 from borrowing.checkout_readying import Surroundings, elapsed, ready_checkouts
 from borrowing.endings import (
     CLONES_ARE_KEPT,
@@ -91,7 +92,7 @@ def _carry_through(
         if borrowing.refusal:
             raise _InTheWayError(borrowing.refusal)
     if not dry_run:
-        borrowing.carry_out(surroundings.git)
+        carry_out(borrowing, surroundings.git)
     return borrowing
 
 
