@@ -97,7 +97,7 @@ skill source, listed in
   {
     "name": "matt-pocock",
     "description": "Matt Pocock's engineering skills",
-    "repository": "git@github.com:mattpocock/skills.git",
+    "repository": "https://github.com/mattpocock/skills.git",
     "branch": "main",
     "checkout": "~/projects/foss/matt-pocock-skills",
     "skills": ["skills/engineering/*"]
