@@ -17,7 +17,8 @@ from pathlib import Path
 
 from linking.agent_homes import desired_links, stale_skill_links
 from shared.checkout import worktree_refusal
-from shared.links import Blocked, LinkError, create_links, inspect_link, plan_links
+from shared.link_plans import LinkError, create_links, plan_links
+from shared.links import Blocked, inspect_link
 from shared.result import EXIT_OK, EXIT_REFUSED, MISSING_LABEL, Result, refusal
 
 LINKS_SO_FAR_ARE_KEPT = (

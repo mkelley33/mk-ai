@@ -14,7 +14,8 @@ from borrowing.ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
 from borrowing.skill_offers import Offer, offer_of
 from borrowing.skill_sources import SkillSource
 from shared.checkout import skills_folder
-from shared.links import Link, LinkPlan, create_links, plan_links
+from shared.link_plans import LinkPlan, create_links, plan_links
+from shared.links import Link
 from shared.result import MISSING_LABEL, refusal
 
 

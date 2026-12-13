@@ -16,7 +16,7 @@ from borrowing.plan import Borrowing, cannot_be_ignored, plan_borrowing
 from borrowing.skill_offers import UnsearchableError
 from borrowing.skill_sources import SkillSource
 from borrowing.source_checkouts import inspect_checkouts
-from shared.links import LinkError
+from shared.link_plans import LinkError
 from shared.result import EXIT_OK, EXIT_REFUSED, Result
 
 LINK_AGENT_FILES_COMMAND = "uv run python scripts/mk_ai.py link"
