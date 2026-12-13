@@ -199,6 +199,23 @@ class TestLinking:
         assert result.exit_code == 0
         assert (new_link / "SKILL.md").read_text() == "# mk-new\n"
 
+    def test_home_folder_that_cannot_be_written_stops_linking_and_says_why(
+        self, checkout: Path, home: Path
+    ) -> None:
+        claude = home / ".claude"
+        claude.mkdir()
+        claude.chmod(0o555)
+
+        try:
+            result = run(checkout, home)
+        finally:
+            claude.chmod(0o755)
+
+        assert result.exit_code == 1
+        assert any(str(claude / "CLAUDE.md") in line for line in result.lines)
+        assert (home / ".agents" / "skills").is_symlink()
+        assert any("kept" in line for line in result.lines)
+
 
 class TestLinkingConflicts:
     """Linking a home folder that already holds something."""

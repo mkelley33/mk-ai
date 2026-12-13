@@ -15,6 +15,10 @@ from result import CONFLICT_LABEL, refusal
 REFUSAL_HEADING = "Nothing was linked. Move these out of the way and run it again:"
 
 
+class LinkError(RuntimeError):
+    """A link could not be created."""
+
+
 @dataclass(frozen=True)
 class Link:
     """A symbolic link to create: where it lives and what it stores."""
@@ -195,9 +199,10 @@ def create_links(plan: LinkPlan) -> None:
     Raises:
         ValueError: If the plan has a conflict, in which case nothing is
             created: a plan with a conflict is refused whole.
-        OSError: If a link cannot be created after all, for example because
-            its folder may not be written to. The links created before it
-            stay, and carrying out a new plan creates the rest.
+        LinkError: If a link cannot be created after all, for example
+            because its folder may not be written to. The error names the
+            link. The links created before it stay, and carrying out a new
+            plan creates the rest.
     """
     if plan.conflicts:
         raise ValueError("a plan with a conflict creates no links")
@@ -205,5 +210,10 @@ def create_links(plan: LinkPlan) -> None:
         if inspection.in_place:
             continue
         link = inspection.link
-        link.destination.parent.mkdir(parents=True, exist_ok=True)
-        link.destination.symlink_to(link.target)
+        try:
+            link.destination.parent.mkdir(parents=True, exist_ok=True)
+            link.destination.symlink_to(link.target)
+        except OSError as error:
+            raise LinkError(
+                f"{link.destination} could not be created: {error}"
+            ) from error

@@ -2,7 +2,8 @@
 
 import json
 import shutil
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -41,9 +42,12 @@ class FakeGit:
         self.clones: list[tuple[str, str, Path]] = []
         self.exposed: set[str] = set()
         self.cannot_say_what_is_ignored = False
+        self.cannot_be_run = False
 
     def origin_of(self, checkout: Path) -> str | None:
         """Return the repository ``checkout`` was recorded as cloned from."""
+        if self.cannot_be_run:
+            raise GitError("git could not be run: no such file")
         return self.origins.get(checkout)
 
     def clone(self, repository: str, branch: str, checkout: Path) -> None:
@@ -61,6 +65,17 @@ class FakeGit:
         if self.cannot_say_what_is_ignored:
             raise GitError("git check-ignore exited with status 128")
         return tuple(path for path in paths if path in self.exposed)
+
+
+@contextmanager
+def locked(folder: Path, mode: int) -> Iterator[None]:
+    """Take permissions away from ``folder`` for as long as the block runs."""
+    before = folder.stat().st_mode
+    folder.chmod(mode)
+    try:
+        yield
+    finally:
+        folder.chmod(before)
 
 
 def add_skill(folder: Path, skill_file: str = "SKILL.md") -> None:
@@ -937,6 +952,94 @@ class TestRefusing:
         assert borrow.borrowed() == ["archify"]
 
 
+class TestStoppingPartWay:
+    """A run that cannot go on says why, and never ends in a traceback."""
+
+    def test_skills_folder_that_cannot_be_written_stops_the_run(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        skills = borrow.skill("archify").parent
+
+        with locked(skills, 0o555):
+            exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any(str(borrow.skill("archify")) in line for line in borrow.lines)
+
+    def test_patterns_stay_when_a_link_cannot_be_created(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        skills = borrow.skill("archify").parent
+
+        with locked(skills, 0o555):
+            borrow(archify)
+
+        assert ".agents/skills/archify\n" in borrow.ignore_file().read_text()
+        assert any(".gitignore" in line for line in borrow.lines)
+
+    def test_run_after_the_skills_folder_can_be_written_finishes_the_job(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        skills = borrow.skill("archify").parent
+        with locked(skills, 0o555):
+            borrow(archify)
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["archify"]
+
+    def test_checkout_that_cannot_be_searched_stops_the_run_before_any_clone(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        engineering = pocock.checkout / "skills" / "engineering"
+        borrow.already_cloned(pocock, "skills/engineering/tdd")
+
+        with locked(engineering, 0o000):
+            exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+        assert any(str(engineering) in line for line in borrow.lines)
+
+    def test_git_that_cannot_be_run_stops_the_run_before_any_clone(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+        borrow.git.cannot_be_run = True
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+        assert any("git could not be run" in line for line in borrow.lines)
+
+    def test_dry_run_also_stops_at_a_checkout_that_cannot_be_searched(
+        self, borrow: Borrowing, pocock: SkillSource
+    ) -> None:
+        engineering = pocock.checkout / "skills" / "engineering"
+        borrow.already_cloned(pocock, "skills/engineering/tdd")
+
+        with locked(engineering, 0o000):
+            exit_code = borrow(pocock, dry_run=True)
+
+        assert exit_code == 1
+        assert any(str(engineering) in line for line in borrow.lines)
+
+    def test_error_of_the_reporter_is_not_taken_for_a_folder_that_cannot_be_used(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        def closed(line: str) -> None:
+            """Fail as printing to a closed terminal does."""
+            raise BrokenPipeError(line)
+
+        surroundings = Surroundings(git=borrow.git, clock=borrow.clock, report=closed)
+
+        with pytest.raises(BrokenPipeError):
+            borrow_skills(borrow.checkout, [archify], surroundings, dry_run=False)
+
+
 class TestDryRun:
     """Previewing a run."""
 
@@ -1230,3 +1333,13 @@ class TestCommandLine:
 
         assert exit_code == 1
         assert "third-party-skills.json" in capsys.readouterr().err
+
+    def test_link_that_cannot_be_created_exits_nonzero_and_reports_on_stderr(
+        self, project: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with locked(project / ".agents" / "skills", 0o555):
+            exit_code = main(["--home", str(home)], checkout=project)
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "alpha could not be created" in captured.err

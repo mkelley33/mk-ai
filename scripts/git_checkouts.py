@@ -32,7 +32,11 @@ class Git(Protocol):
     """The three things borrowing needs from git."""
 
     def origin_of(self, checkout: Path) -> str | None:
-        """Return the repository ``checkout`` was cloned from, if it is a checkout."""
+        """Return the repository ``checkout`` was cloned from, if it is a checkout.
+
+        Raises:
+            GitError: If git could not be asked.
+        """
 
     def clone(self, repository: str, branch: str, checkout: Path) -> None:
         """Clone ``branch`` of ``repository`` into ``checkout``.
@@ -62,26 +66,32 @@ class SubprocessGit:
             The URL of its ``origin`` remote as the checkout stores it, which
             is the URL it was cloned from, or ``None`` when the folder is not
             the root of a checkout or has no such remote.
+
+        Raises:
+            GitError: If git cannot be run.
         """
         # Without this, git would answer for whatever checkout encloses the folder.
         if not (checkout / GIT_ENTRY).exists():
             return None
         # `git remote get-url` would answer with the URL as a `url.*.insteadOf`
         # rule rewrites it, which is not the URL a manifest names.
-        completed = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(checkout),
-                "config",
-                "--local",
-                "--get",
-                f"remote.{ORIGIN}.url",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            completed = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(checkout),
+                    "config",
+                    "--local",
+                    "--get",
+                    f"remote.{ORIGIN}.url",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError as error:
+            raise GitError(f"git could not be run: {error}") from error
         if completed.returncode != 0:
             return None
         return completed.stdout.strip() or None

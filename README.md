@@ -51,6 +51,11 @@ nothing, lists every conflict, and exits with status 1.
 Move or rename each item it lists (for example
 `mv ~/.claude/CLAUDE.md ~/.claude/CLAUDE.md.bak`), then run it again.
 
+If a link cannot be created although nothing is in its way, for example
+because a folder may not be written to, the script names the link and exits
+with status 1. The links it created before that one are kept, so running it
+again finishes the job.
+
 ### 5. Options
 
 | Option          | What it does                                           |
@@ -160,6 +165,11 @@ alone and reported as such.
 - **If a clone fails**, nothing is linked and it exits with status 1.
   Checkouts cloned before the failure are kept, so the next run carries on
   from there.
+- **If a link cannot be created or a folder of skills cannot be listed**,
+  because the folder may not be written to or read, it says what it could not
+  use and exits with status 1. The same goes for git when it cannot be run.
+  What was already cloned, added to `.gitignore`, and linked is kept, so the
+  next run finishes the job.
 - **`--dry-run`** shows what would change without changing anything. It cannot
   list the skills of a skill source that is not cloned yet, and it does not
   ask git whether the links would be ignored, so of the rules that take a

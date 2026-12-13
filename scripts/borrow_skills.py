@@ -30,7 +30,7 @@ from checkout import (
 )
 from git_checkouts import CloneError, Git, GitError, SubprocessGit
 from ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
-from links import Link, LinkPlan, create_links, plan_links
+from links import Link, LinkError, LinkPlan, create_links, plan_links
 from result import (
     CONFLICT_LABEL,
     EXIT_OK,
@@ -52,6 +52,10 @@ LINK_AGENT_FILES_COMMAND = "uv run python scripts/link_agent_files.py"
 CLONES_ARE_KEPT = (
     "Nothing was linked. Checkouts already cloned are kept, so fix the problem "
     "and run it again."
+)
+DONE_SO_FAR_IS_KEPT = (
+    f"What was already cloned, added to {IGNORE_FILE}, and linked is kept, so "
+    "fix the problem and run it again."
 )
 
 type Clock = Callable[[], float]
@@ -216,6 +220,10 @@ def _inspect_checkouts(sources: Sequence[SkillSource], git: Git) -> _Checkouts:
     )
 
 
+class _UnsearchableError(RuntimeError):
+    """A folder of a skill source's checkout could not be searched for skills."""
+
+
 def _can_be_borrowed(folder: Path) -> bool:
     """Tell whether ``folder`` is a skill to borrow, enabled or disabled.
 
@@ -234,7 +242,11 @@ def _matching_folders(
         return (folder,) if _can_be_borrowed(folder) else ()
     if not folder.is_dir():
         return ()
-    return tuple(sorted(child for child in folder.iterdir() if _can_be_borrowed(child)))
+    try:
+        children = sorted(folder.iterdir())
+    except OSError as error:
+        raise _UnsearchableError(f"{folder} could not be searched: {error}") from error
+    return tuple(child for child in children if _can_be_borrowed(child))
 
 
 def _offer_of(source: SkillSource) -> _Offer:
@@ -350,6 +362,8 @@ class _Borrowing:
                 would still not ignore one of the links. No link has been
                 created then.
             GitError: If git could not be asked. No link has been created.
+            LinkError: If a link cannot be created after all. The links
+                created before it stay.
         """
         self.ignore_file.add(self.to_ignore)
         exposed = git.unignored(self.ignore_file.path.parent, self.patterns)
@@ -368,11 +382,21 @@ def _cannot_be_ignored(error: IgnoreFileError) -> str:
 
 
 def _could_not_ask_git(error: GitError) -> str:
-    """Word the refusal of a run that could not learn what git ignores."""
-    return (
-        "Nothing was linked, because git could not say whether the links are "
-        f"ignored: {error}"
-    )
+    """Word the refusal of a run that git gave no answer to."""
+    return f"Nothing was linked, because git could not answer: {error}"
+
+
+class _InTheWayError(RuntimeError):
+    """A run found something in its way before it linked or ignored anything.
+
+    Attributes:
+        lines: The lines that say what, as the plan worded them.
+    """
+
+    def __init__(self, lines: tuple[str, ...]) -> None:
+        """Keep the lines that say what is in the way."""
+        super().__init__("\n".join(lines))
+        self.lines = lines
 
 
 def _named_folders(source: SkillSource) -> tuple[Path, ...]:
@@ -495,6 +519,51 @@ def _ending(
     )
 
 
+def _carry_through(
+    checkout: Path,
+    sources: Sequence[SkillSource],
+    surroundings: Surroundings,
+    *,
+    dry_run: bool,
+) -> _Borrowing:
+    """Decide a run, clone what is missing, decide again, and carry it out.
+
+    Returns:
+        What the run did, or what a dry run would do.
+
+    Raises:
+        _InTheWayError: If something is in the way. Nothing was cloned when
+            it could be seen before cloning, and nothing was linked or
+            ignored either way.
+        CloneError: If a clone failed. Nothing was linked or ignored.
+        IgnoreFileError: If the links cannot be kept out of git. No link was
+            created.
+        GitError: If git gave no answer. No link was created.
+        _UnsearchableError: If a skill source's checkout cannot be searched.
+        LinkError: If a link cannot be created. The ignore file may then
+            hold patterns for links that do not exist yet, which is harmless.
+    """
+    checkouts = _inspect_checkouts(sources, surroundings.git)
+
+    def plan(readable: Sequence[SkillSource]) -> _Borrowing:
+        """Decide what the run would do, reading only ``readable`` checkouts."""
+        without_checkout = tuple(source for source in sources if source not in readable)
+        return _plan_borrowing(checkout, readable, without_checkout)
+
+    borrowing = plan(checkouts.cloned)
+    in_the_way = (*checkouts.refusal, *borrowing.refusal)
+    if in_the_way:
+        raise _InTheWayError(in_the_way)
+    cloned = _clone_missing(checkouts.unblocked, surroundings, dry_run=dry_run)
+    if cloned != checkouts.cloned:
+        borrowing = plan(cloned)
+        if borrowing.refusal:
+            raise _InTheWayError(borrowing.refusal)
+    if not dry_run:
+        borrowing.carry_out(surroundings.git)
+    return borrowing
+
+
 def borrow_skills(
     checkout: Path,
     sources: Sequence[SkillSource],
@@ -525,45 +594,32 @@ def borrow_skills(
     Returns:
         Exit code 0 with one line per link, exception, and ignore pattern and
         a summary, when every skill is linked and ignored. Exit code 1 with
-        the lines that say why, when a conflict, a missing skill, a failed
-        clone, or a link that cannot be kept out of git stopped the run.
-
-    Raises:
-        OSError: If a skill source's checkout cannot be searched or a link
-            cannot be created. The ignore file may then hold patterns for
-            links that do not exist yet, which is harmless; running it again
-            finishes the job.
+        the lines that say why, when it was stopped:
+        by a conflict, a missing skill, a failed clone, a link that cannot be
+        kept out of git, git giving no answer, a skill source's checkout that
+        could not be searched, or a link that could not be created. A run
+        stopped after it wrote the ignore file leaves the patterns there, for
+        links that may not exist yet, which is harmless; running it again
+        finishes the job. An error of ``report`` itself is not caught.
     """
     started = surroundings.clock()
-    checkouts = _inspect_checkouts(sources, surroundings.git)
-
-    def plan(readable: Sequence[SkillSource]) -> _Borrowing:
-        """Decide what the run would do, reading only ``readable`` checkouts."""
-        without_checkout = tuple(source for source in sources if source not in readable)
-        return _plan_borrowing(checkout, readable, without_checkout)
-
-    borrowing = plan(checkouts.cloned)
-    in_the_way = (*checkouts.refusal, *borrowing.refusal)
-    if in_the_way:
-        return Result(EXIT_REFUSED, in_the_way)
     try:
-        cloned = _clone_missing(checkouts.unblocked, surroundings, dry_run=dry_run)
-        if cloned != checkouts.cloned:
-            borrowing = plan(cloned)
-            if borrowing.refusal:
-                return Result(EXIT_REFUSED, borrowing.refusal)
-        if not dry_run:
-            borrowing.carry_out(surroundings.git)
+        borrowing = _carry_through(checkout, sources, surroundings, dry_run=dry_run)
+    except _InTheWayError as error:
+        stopped = error.lines
     except CloneError as error:
-        return Result(EXIT_REFUSED, (str(error), CLONES_ARE_KEPT))
+        stopped = (str(error), CLONES_ARE_KEPT)
     except IgnoreFileError as error:
-        return Result(EXIT_REFUSED, (_cannot_be_ignored(error),))
+        stopped = (_cannot_be_ignored(error),)
     except GitError as error:
-        return Result(EXIT_REFUSED, (_could_not_ask_git(error),))
-
-    took = _elapsed(surroundings.clock() - started)
-    ending = _ending(borrowing, len(sources), took, dry_run=dry_run)
-    return Result(EXIT_OK, (*borrowing.lines(dry_run=dry_run), *ending))
+        stopped = (_could_not_ask_git(error),)
+    except (_UnsearchableError, LinkError) as error:
+        stopped = (f"Stopped: {error}", DONE_SO_FAR_IS_KEPT)
+    else:
+        took = _elapsed(surroundings.clock() - started)
+        ending = _ending(borrowing, len(sources), took, dry_run=dry_run)
+        return Result(EXIT_OK, (*borrowing.lines(dry_run=dry_run), *ending))
+    return Result(EXIT_REFUSED, stopped)
 
 
 def run(
@@ -589,10 +645,6 @@ def run(
         Running from a linked worktree is refused, because the links would be
         created where no agent home looks and would vanish with the worktree.
         A manifest that cannot be read or used is refused too.
-
-    Raises:
-        OSError: If a skill source's checkout cannot be searched or a link
-            cannot be created, as ``borrow_skills`` describes.
     """
     wrong_checkout = worktree_refusal(checkout)
     if wrong_checkout:

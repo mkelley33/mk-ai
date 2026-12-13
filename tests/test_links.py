@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from links import Link, create_links, plan_links
+from links import Link, LinkError, create_links, plan_links
 
 REFUSAL_HEADING = "Nothing was linked. Move these out of the way and run it again:"
 
@@ -299,3 +299,31 @@ class TestReporting:
         assert plan.lines(dry_run=dry_run) == (
             f"already linked: {place / 'a'} -> {source}",
         )
+
+
+class TestFailingToCreate:
+    """A link that cannot be created after all."""
+
+    def test_link_that_cannot_be_created_is_named_in_the_error(
+        self, place: Path, source: Path
+    ) -> None:
+        plan = plan_links([Link(place / "a", source)])
+        place.chmod(0o555)
+
+        try:
+            with pytest.raises(LinkError, match=str(place / "a")):
+                create_links(plan)
+        finally:
+            place.chmod(0o755)
+
+    def test_link_whose_folder_cannot_be_created_is_named_in_the_error(
+        self, place: Path, source: Path
+    ) -> None:
+        plan = plan_links([Link(place / "new" / "a", source)])
+        place.chmod(0o555)
+
+        try:
+            with pytest.raises(LinkError, match=str(place / "new" / "a")):
+                create_links(plan)
+        finally:
+            place.chmod(0o755)

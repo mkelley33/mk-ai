@@ -29,6 +29,15 @@ def test_real_git_reads_no_ignore_file_of_the_persons_own() -> None:
 class TestSubprocessGit:
     """The real git adapter, against a repository on the local disk."""
 
+    def test_origin_cannot_be_asked_for_when_git_cannot_be_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / ".git").mkdir()
+        monkeypatch.setenv("PATH", "")
+
+        with pytest.raises(GitError, match="could not be run"):
+            SubprocessGit().origin_of(tmp_path)
+
     @pytest.fixture
     def repository(self, tmp_path: Path) -> str:
         """A repository with a ``main`` and a ``develop`` branch, as a URL."""

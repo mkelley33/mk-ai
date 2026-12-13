@@ -25,7 +25,7 @@ from checkout import (
     skills_folder,
     worktree_refusal,
 )
-from links import Blocked, Link, create_links, inspect_link, plan_links
+from links import Blocked, Link, LinkError, create_links, inspect_link, plan_links
 from result import (
     EXIT_OK,
     EXIT_REFUSED,
@@ -33,6 +33,10 @@ from result import (
     Result,
     print_result,
     refusal,
+)
+
+LINKS_SO_FAR_ARE_KEPT = (
+    "The links created before it are kept, so fix the problem and run it again."
 )
 
 CLAUDE_HOME = ".claude"
@@ -120,7 +124,9 @@ def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
 
     Returns:
         Exit code 0 with one line per link, or exit code 1 with one line per
-        missing source or conflict, in which case nothing was created.
+        missing source or conflict, in which case nothing was created. A link
+        that cannot be created after all, though nothing was in its way, also
+        ends the run with exit code 1; the links created before it stay.
     """
     links = desired_links(checkout, home)
     missing_sources = refusal(
@@ -139,7 +145,10 @@ def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
     if plan.conflicts:
         return Result(EXIT_REFUSED, plan.refusal)
     if not dry_run:
-        create_links(plan)
+        try:
+            create_links(plan)
+        except LinkError as error:
+            return Result(EXIT_REFUSED, (f"Stopped: {error}", LINKS_SO_FAR_ARE_KEPT))
     return Result(EXIT_OK, plan.lines(dry_run=dry_run))
 
 
