@@ -121,7 +121,7 @@ skill source, listed in
 | `checkout`    | The folder the clone lives in: an absolute path, or one starting with `~/` for your home folder.                                |
 | `skills`      | Paths inside the checkout: a skill folder, or `<folder>/*` for every skill folder directly inside a folder.                     |
 | `except`      | Optional names of skill folders to leave out of what `skills` finds, for example a skill another skill source already provides. |
-| `rename`      | Optional new names for skills, as `{"<skill folder name>": "<new name>"}`, in lowercase letters, digits, and hyphens.           |
+| `rename`      | Optional new names for skills, as `{"<skill folder name>": "<new name>"}`: the folder's name as in `except`, not its path.      |
 
 A skill folder is one holding a `SKILL.md`, or a `SKILL_DISABLED.md` so that a
 skill you disabled stays borrowed and `/mk-enable-skills` can bring it back.
@@ -157,7 +157,9 @@ script again.
 
 To borrow a skill under another name, list it under `rename` in its skill
 source, for example `"rename": {"tdd": "pstack-tdd"}`, and run the script
-again. It then:
+again. The skill is named by its folder's name, `tdd`, even where `skills`
+finds it by a path such as `pstack/skills/*`; a path there is refused with the
+name to use. The new name is lowercase letters, digits, and hyphens. It then:
 
 - links the skill at `.agents/skills/pstack-tdd` and ignores that path;
 - changes the `name:` line in the front matter of the skill's `SKILL.md` (or

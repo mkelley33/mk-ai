@@ -116,3 +116,10 @@ Ask for approval before:
   heading. Assert such a line by its other words, and when the module that
   holds it is split, move the rest out and keep that line in place. Never
   respell the name to get it past the hook.
+- **Make a refusal name the one value at fault and the form it should take.**
+  The manifest takes paths under `skills` and folder names under `rename`, and
+  a `rename` written with paths was refused by printing the whole mapping and
+  the general rule. Nothing said which key was wrong or that a path was the
+  trouble. Where two neighbouring fields take different forms, expect one to
+  be written like the other: check each value on its own, and say what to
+  write instead.

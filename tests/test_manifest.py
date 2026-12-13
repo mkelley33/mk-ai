@@ -108,6 +108,27 @@ class TestParsingTheManifest:
 
         assert sources[0].renames == (("tdd", "pstack-tdd"), ("why", "why-2"))
 
+    def test_path_to_rename_is_rejected_with_the_folder_name_to_use(
+        self, home: Path
+    ) -> None:
+        entry = self.entry(rename={"pstack/skills/tdd": "tdd-pstack"})
+
+        with pytest.raises(ManifestError) as refused:
+            parse_manifest(json.dumps([entry]), home)
+
+        assert str(refused.value) == (
+            "entry 1: 'rename': 'pstack/skills/tdd' is a path; use the skill "
+            "folder's name, 'tdd'"
+        )
+
+    def test_rejected_new_name_says_what_a_skill_name_may_hold(
+        self, home: Path
+    ) -> None:
+        entry = self.entry(rename={"tdd": "My TDD"})
+
+        with pytest.raises(ManifestError, match="lowercase letters, digits, and"):
+            parse_manifest(json.dumps([entry]), home)
+
     def test_entry_without_rename_renames_nothing(self, home: Path) -> None:
         sources = parse_manifest(json.dumps([self.entry()]), home)
 
@@ -163,12 +184,12 @@ class TestParsingTheManifest:
             ({"except": ["a/tdd"]}, "'except' must be a list of skill folder names"),
             ({"except": ["*"]}, "'except' must be a list of skill folder names"),
             ({"rename": ["tdd"]}, "'rename' must map skill folder names"),
-            ({"rename": {"tdd": 7}}, "'rename' must map skill folder names"),
-            ({"rename": {"a/tdd": "b"}}, "'rename' must map skill folder names"),
-            ({"rename": {"*": "b"}}, "'rename' must map skill folder names"),
-            ({"rename": {"tdd": ""}}, "'rename' must map skill folder names"),
-            ({"rename": {"tdd": "a/b"}}, "'rename' must map skill folder names"),
-            ({"rename": {"tdd": "My TDD"}}, "'rename' must map skill folder names"),
+            ({"rename": {"*": "b"}}, "'rename': '\\*' is not a skill folder's name"),
+            ({"rename": {"": "b"}}, "'rename': '' is not a skill folder's name"),
+            ({"rename": {"tdd": 7}}, "'rename': 7 is not a skill name"),
+            ({"rename": {"tdd": ""}}, "'rename': '' is not a skill name"),
+            ({"rename": {"tdd": "a/b"}}, "'rename': 'a/b' is not a skill name"),
+            ({"rename": {"tdd": "My TDD"}}, "'rename': 'My TDD' is not a skill name"),
         ],
     )
     def test_invalid_entry_is_rejected(

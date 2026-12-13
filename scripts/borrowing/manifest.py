@@ -93,17 +93,44 @@ def _exception_names(written: object, where: str) -> tuple[str, ...]:
     return tuple(written)
 
 
+def _renamed_folder(folder: str, where: str) -> str:
+    """Check the skill folder name a manifest entry gives a new name to.
+
+    A path is told apart from any other mistake, because the skills beside
+    it are written as paths and it is easily written the same way.
+    """
+    if _is_folder_name(folder):
+        return folder
+    name = PurePosixPath(folder).name
+    if _is_folder_name(name):
+        raise ManifestError(
+            f"{where}: 'rename': {folder!r} is a path; use the skill folder's "
+            f"name, {name!r}"
+        )
+    raise ManifestError(f"{where}: 'rename': {folder!r} is not a skill folder's name")
+
+
+def _new_name(name: object, where: str) -> str:
+    """Check the name a manifest entry borrows a skill under."""
+    if not isinstance(name, str) or not SKILL_NAME.fullmatch(name):
+        raise ManifestError(
+            f"{where}: 'rename': {name!r} is not a skill name, which is lowercase "
+            "letters, digits, and hyphens"
+        )
+    return name
+
+
 def _renames(written: object, where: str) -> tuple[tuple[str, str], ...]:
     """Check a manifest entry's renames: skill folder names with new names."""
-    if not isinstance(written, dict) or not all(
-        _is_folder_name(folder) and isinstance(name, str) and SKILL_NAME.fullmatch(name)
-        for folder, name in written.items()
-    ):
+    if not isinstance(written, dict):
         raise ManifestError(
-            f"{where}: 'rename' must map skill folder names to new skill names "
-            f"in lowercase letters, digits, and hyphens, not {written!r}"
+            f"{where}: 'rename' must map skill folder names to new skill names, "
+            f"not {written!r}"
         )
-    return tuple(written.items())
+    return tuple(
+        (_renamed_folder(folder, where), _new_name(name, where))
+        for folder, name in written.items()
+    )
 
 
 def _skill_source(entry: object, position: int, home: Path) -> SkillSource:
