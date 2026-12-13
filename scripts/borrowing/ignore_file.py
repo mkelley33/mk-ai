@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from checkout import SKILLS_PATH
+from shared.checkout import SKILLS_PATH
 
 IGNORE_FILE = ".gitignore"
 NEGATION = "!"
@@ -58,7 +58,7 @@ def _no_longer_ignored(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
 def _block_end(lines: Sequence[str]) -> int | None:
     """Find the line after the block of borrowed skills, or ``None`` without one.
 
-    The block is the title this script writes and what follows it at once, up
+    The block is the title borrowing writes and what follows it at once, up
     to its last borrowed skill; a comment between two borrowed skills is part
     of it. A block with no borrowed skill yet is the header alone. A comment
     after the last borrowed skill starts something of the person's own, and a

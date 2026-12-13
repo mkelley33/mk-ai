@@ -8,8 +8,8 @@ skills entries and exceptions matched nothing.
 from dataclasses import dataclass
 from pathlib import Path
 
-from checkout import holds_disabled_skill, holds_skill
-from skill_sources import SkillsEntry, SkillSource
+from borrowing.skill_sources import SkillsEntry, SkillSource
+from shared.checkout import holds_disabled_skill, holds_skill
 
 
 class UnsearchableError(RuntimeError):

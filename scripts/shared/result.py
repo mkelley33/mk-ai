@@ -1,6 +1,6 @@
-"""How a script of this checkout ends: an exit code and the lines that say why.
+"""How a command of this checkout ends: an exit code and the lines that say why.
 
-The scripts share this, so that a refusal reads the same from each of them: it
+The commands share this, so that a refusal reads the same from each of them: it
 goes to the error stream with exit status 1, and one that lists its reasons has
 a heading and one labelled line per reason.
 """
@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-# The exit codes every script of this checkout ends with.
+# The exit codes every command of this checkout ends with.
 EXIT_OK = 0
 EXIT_REFUSED = 1
 

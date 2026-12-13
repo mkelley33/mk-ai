@@ -3,7 +3,9 @@
 from pathlib import Path
 
 import pytest
-from links import Link, LinkError, create_links, plan_links
+
+from shared.link_plans import LinkError, create_links, plan_links
+from shared.links import Link
 
 REFUSAL_HEADING = "Nothing was linked. Move these out of the way and run it again:"
 

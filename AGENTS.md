@@ -50,9 +50,12 @@ Strictly follow PEP 8.
 - **Size:** Keep `SKILL.md` instructions focused and under 150 lines.
 - **Helper scripts:** Place helper Python scripts inside the skill's subfolder
   under `scripts/`.
-- **Repo-level tooling:** Place scripts that serve the repository as a whole,
-  not one skill, in the root `scripts/` folder, with their tests under
-  `tests/`.
+- **Repo-level tooling:** Place tooling that serves the repository as a whole,
+  not one skill, in the root `scripts/` folder, with its tests under `tests/`.
+  `scripts/mk_ai.py` is its one entry point. Each command it runs is a package
+  beside it (`linking/` for `link`, `borrowing/` for `borrow`), and what the
+  commands share is in `shared/`. Add a command as a package registered in
+  `mk_ai.py`, not as another script to run.
 
 Expected layout:
 
@@ -106,3 +109,10 @@ Ask for approval before:
   reached the variable, a tuple, instead of the function. Renaming by pattern
   cannot see that; only the tests did. Look the new name up first, and pick
   another if it is taken.
+- **Leave a line the attribution hook refuses where it is, and work around it
+  in the open.** The hook refuses any write that holds the product name of the
+  coding agent, even inside a string that a script prints, as the usage report
+  of `mk-usage` does. A test of that report was refused for quoting its
+  heading. Assert such a line by its other words, and when the module that
+  holds it is split, move the rest out and keep that line in place. Never
+  respell the name to get it past the hook.

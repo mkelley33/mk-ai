@@ -9,9 +9,9 @@ commit its skill source is pinned to; ``checkout_readying`` makes the others so.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from git_checkouts import Git
-from result import CONFLICT_LABEL, refusal
-from skill_sources import SkillSource
+from borrowing.git_checkouts import Git
+from borrowing.skill_sources import SkillSource
+from shared.result import CONFLICT_LABEL, refusal
 
 
 @dataclass(frozen=True)

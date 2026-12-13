@@ -19,6 +19,11 @@ cd mk-ai
 uv sync
 ```
 
+Everything below runs through one script, `scripts/mk_ai.py`, which takes the
+name of a command, `link` or `borrow`, followed by that command's options.
+`uv run python scripts/mk_ai.py --help` lists the commands, and `--help` after
+a command lists its options.
+
 ### 3. Link the agent files
 
 Linking makes this repository's user agents file, its companion file, and its
@@ -27,7 +32,7 @@ on your machine, not only this one:** Claude will load this repository's user
 agents file as `~/.claude/CLAUDE.md` wherever you work.
 
 ```bash
-uv run python scripts/link_agent_files.py
+uv run python scripts/mk_ai.py link
 ```
 
 | Link                                     | Points to                                |
@@ -122,7 +127,7 @@ skill you disabled stays borrowed and `/mk-enable-skills` can bring it back.
 Anything else a `<folder>/*` entry finds, such as a README, is skipped.
 
 ```bash
-uv run python scripts/borrow_skills.py
+uv run python scripts/mk_ai.py borrow
 ```
 
 It works through the skill sources in order, numbering each one as a step:
@@ -150,8 +155,8 @@ script again.
 Its last lines give the number of skills borrowed, the total elapsed time, and
 the command for the next step; a dry run ends with the elapsed time alone, and
 so does a run that was stopped. Borrowed skills reach `~/.agents/skills` at
-once; run `scripts/link_agent_files.py` again so Claude gets a link for each
-one too.
+once; run `scripts/mk_ai.py link` again so Claude gets a link for each one
+too.
 
 Running it again is safe: what is already cloned, linked, and ignored is left
 alone and reported as such.

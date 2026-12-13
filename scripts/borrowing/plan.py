@@ -2,20 +2,20 @@
 
 Planning only reads. The plan says which links to create, which patterns the
 ignore file lacks, and why the run must be refused, if it must. Carrying the
-plan out is the one step that changes anything.
+plan out, in ``carrying_out``, is the one step that changes anything.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from checkout import skills_folder
-from git_checkouts import Git
-from ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
-from links import Link, LinkPlan, create_links, plan_links
-from result import MISSING_LABEL, refusal
-from skill_offers import Offer, offer_of
-from skill_sources import SkillSource
+from borrowing.ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
+from borrowing.skill_offers import Offer, offer_of
+from borrowing.skill_sources import SkillSource
+from shared.checkout import skills_folder
+from shared.link_plans import LinkPlan, plan_links
+from shared.links import Link
+from shared.result import MISSING_LABEL, refusal
 
 
 def _skill_links(checkout: Path, folders: Sequence[Path]) -> tuple[Link, ...]:
@@ -94,34 +94,6 @@ class Borrowing:
                 for pattern in self.to_ignore
             ),
         )
-
-    def carry_out(self, git: Git) -> None:
-        """Ignore the links, then create them: the one step that changes anything.
-
-        The ignore file is written first, and git is then asked whether it
-        really ignores every link, so a run that cannot make it do so stops
-        before any link exists. Git is never shown a link it does not ignore.
-
-        Args:
-            git: What says which paths git would not ignore.
-
-        Raises:
-            IgnoreFileError: If the ignore file cannot be written, or git
-                would still not ignore one of the links. No link has been
-                created then.
-            GitError: If git could not be asked. No link has been created.
-            LinkError: If a link cannot be created after all. The links
-                created before it stay.
-        """
-        self.ignore_file.add(self.to_ignore)
-        exposed = git.unignored(self.ignore_file.path.parent, self.patterns)
-        if exposed:
-            raise IgnoreFileError(
-                f"git would still not ignore {', '.join(exposed)}; look for a rule "
-                f"that takes them back out, in {self.ignore_file.path} or in "
-                "another ignore file"
-            )
-        create_links(self.link_plan)
 
 
 def cannot_be_ignored(error: IgnoreFileError) -> str:

@@ -4,62 +4,26 @@
 Reads ~/.claude/projects/**/*.jsonl, sums tokens per model for a time window,
 prices them at current Anthropic API list rates, and compares to the plan cost.
 
-Prices live in PRICING below (USD per 1M tokens). Update from:
+Prices live in PRICING, in pricing.py (USD per 1M tokens). Update from:
 https://platform.claude.com/docs/en/about-claude/pricing
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime as dt
-import glob
 import json
 import os
 import sys
-from collections import defaultdict
+from pathlib import Path
 
-# USD per 1,000,000 tokens. Keyed by substring matched against the model id.
-# (input, output, cache_write_5m, cache_read)
-# First match wins: legacy ids must precede their generic family key.
-PRICING = {
-    "fable": (10.0, 50.0, 12.50, 1.00),
-    "mythos": (10.0, 50.0, 12.50, 1.00),
-    "opus-4-1": (15.0, 75.0, 18.75, 1.50),  # deprecated pre-4.5 pricing
-    "opus": (5.0, 25.0, 6.25, 0.50),  # Opus 4.5+
-    "sonnet": (3.0, 15.0, 3.75, 0.30),
-    "haiku-3": (0.8, 4.0, 1.00, 0.08),
-    "haiku": (1.0, 5.0, 1.25, 0.10),
-}
+# Python can be told to keep a script's folder off its import path (-P, or
+# PYTHONSAFEPATH), which would hide the two modules beside this script.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from pricing import cost_of  # noqa: E402
+from usage_logs import read_usage, window_bounds  # noqa: E402
 
 DEFAULT_PLAN_COST = 100.0  # Max 5x, USD/mo
-
-
-def price_for(model: str):
-    if not model:
-        return None
-    m = model.lower()
-    for key, rates in PRICING.items():
-        if key in m:
-            return rates
-    return None
-
-
-def parse_ts(s: str):
-    if not s:
-        return None
-    try:
-        return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
-def window_bounds(window: str):
-    now = dt.datetime.now(dt.UTC)
-    if window == "month":
-        return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0), None
-    if window == "last30":
-        return now - dt.timedelta(days=30), None
-    return None, None  # all
 
 
 def main():
@@ -72,69 +36,7 @@ def main():
     args = ap.parse_args()
 
     start, end = window_bounds(args.window)
-
-    # per-model token sums; per-month for the breakdown
-    tot = defaultdict(lambda: [0, 0, 0, 0])  # model -> [in, out, cwrite, cread]
-    months = defaultdict(lambda: [0, 0, 0, 0])
-    seen = set()
-    unpriced = set()
-
-    files = glob.glob(os.path.join(args.projects_dir, "**", "*.jsonl"), recursive=True)
-    for path in files:
-        try:
-            fh = open(path, encoding="utf-8")
-        except OSError:
-            continue
-        with fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    o = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                msg = o.get("message") or {}
-                usage = msg.get("usage")
-                if not usage:
-                    continue
-                # dedup on message/request id (same response can be logged twice)
-                rid = msg.get("id") or o.get("requestId") or o.get("uuid")
-                if rid:
-                    if rid in seen:
-                        continue
-                    seen.add(rid)
-                ts = parse_ts(o.get("timestamp"))
-                if start and (ts is None or ts < start):
-                    continue
-                if end and ts and ts >= end:
-                    continue
-                model = msg.get("model") or ""
-                if model in ("<synthetic>", ""):
-                    continue
-                rates = price_for(model)
-                if rates is None:
-                    unpriced.add(model)
-                vals = [
-                    usage.get("input_tokens", 0) or 0,
-                    usage.get("output_tokens", 0) or 0,
-                    usage.get("cache_creation_input_tokens", 0) or 0,
-                    usage.get("cache_read_input_tokens", 0) or 0,
-                ]
-                t = tot[model]
-                for i in range(4):
-                    t[i] += vals[i]
-                if ts:
-                    mk = f"{ts.year}-{ts.month:02d}"
-                    mm = months[mk]
-                    for i in range(4):
-                        mm[i] += vals[i]
-
-    def cost_of(model, v):
-        rates = price_for(model)
-        if not rates:
-            return 0.0
-        return sum(v[i] * rates[i] for i in range(4)) / 1_000_000
+    tot, unpriced = read_usage(args.projects_dir, start, end)
 
     total_cost = sum(cost_of(m, v) for m, v in tot.items())
     grand = [sum(tot[m][i] for m in tot) for i in range(4)]

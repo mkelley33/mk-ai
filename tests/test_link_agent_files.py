@@ -4,7 +4,9 @@ import os
 from pathlib import Path
 
 import pytest
-from link_agent_files import main, run
+
+from linking.link_agent_files import run
+from mk_ai import main
 
 USER_AGENTS_TEXT = "user agents\n"
 COMPANION_TEXT = "companion\n"
@@ -665,7 +667,7 @@ class TestCommandLine:
     def test_home_option_selects_the_home_folder(
         self, checkout: Path, home: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        exit_code = main(["--home", str(home)], checkout=checkout)
+        exit_code = main(["link", "--home", str(home)], checkout=checkout)
 
         assert exit_code == 0
         assert (home / ".claude" / "CLAUDE.md").read_text() == USER_AGENTS_TEXT
@@ -676,24 +678,37 @@ class TestCommandLine:
     ) -> None:
         monkeypatch.setenv("HOME", str(home))
 
-        exit_code = main([], checkout=checkout)
+        exit_code = main(["link"], checkout=checkout)
 
         assert exit_code == 0
         assert (home / ".claude" / "CLAUDE.md").read_text() == USER_AGENTS_TEXT
 
+    def test_home_option_may_start_at_the_persons_own_home_folder(
+        self, checkout: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HOME", str(home))
+        # Were the tilde taken for the name of a folder, it would be made here.
+        monkeypatch.chdir(home)
+
+        exit_code = main(["link", "--home", "~/sandbox"], checkout=checkout)
+
+        linked = home / "sandbox" / ".claude" / "CLAUDE.md"
+        assert exit_code == 0
+        assert linked.read_text() == USER_AGENTS_TEXT
+
     def test_dry_run_option_creates_nothing(
         self, checkout: Path, home: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        exit_code = main(["--home", str(home), "--dry-run"], checkout=checkout)
+        exit_code = main(["link", "--home", str(home), "--dry-run"], checkout=checkout)
 
         assert exit_code == 0
         assert list(home.iterdir()) == []
         assert "would link: " in capsys.readouterr().out
 
     def test_unlink_option_removes_the_links(self, checkout: Path, home: Path) -> None:
-        main(["--home", str(home)], checkout=checkout)
+        main(["link", "--home", str(home)], checkout=checkout)
 
-        exit_code = main(["--home", str(home), "--unlink"], checkout=checkout)
+        exit_code = main(["link", "--home", str(home), "--unlink"], checkout=checkout)
 
         assert exit_code == 0
         assert existing_links(home) == []
@@ -705,7 +720,7 @@ class TestCommandLine:
         own_file.parent.mkdir()
         own_file.write_text(OWN_FILE_TEXT)
 
-        exit_code = main(["--home", str(home)], checkout=checkout)
+        exit_code = main(["link", "--home", str(home)], checkout=checkout)
 
         captured = capsys.readouterr()
         assert exit_code == 1

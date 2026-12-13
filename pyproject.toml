@@ -17,6 +17,9 @@ pythonpath = ["scripts"]
 [tool.ruff]
 line-length = 88
 target-version = "py313"
+# Where first-party code is imported from, so that every import of it sorts
+# into one block whichever package the importing module is in.
+src = ["scripts", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "N", "UP", "B"]

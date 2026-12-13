@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from checkout import (
+from shared.checkout import (
     DEFAULT_CHECKOUT,
     SKILL_FILE,
     skill_names,

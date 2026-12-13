@@ -8,8 +8,8 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from checkout import GIT_ENTRY
-from git_checkouts import CloneError, GitError, SwitchError
+from borrowing.git_checkouts import CloneError, GitError, SwitchError
+from shared.checkout import GIT_ENTRY
 
 # The name a clone gives the repository it came from, whatever the person's
 # own git settings would call it, so that the clone can be recognised later.

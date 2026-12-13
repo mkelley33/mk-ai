@@ -1,7 +1,8 @@
-"""Tests for how a script ends: its exit code, its lines, and where they go."""
+"""Tests for how a command ends: its exit code, its lines, and where they go."""
 
 import pytest
-from result import EXIT_OK, EXIT_REFUSED, Result, print_result, refusal
+
+from shared.result import EXIT_OK, EXIT_REFUSED, Result, print_result, refusal
 
 HEADING = "Nothing was done:"
 
