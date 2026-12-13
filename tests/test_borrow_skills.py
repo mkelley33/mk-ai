@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+
 from borrow_skills import Surroundings, borrow_skills, main, run
 from git_checkouts import CloneError, GitError, SwitchError
 from local_git import commit_at, run_git

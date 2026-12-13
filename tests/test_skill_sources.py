@@ -4,6 +4,7 @@ import json
 from pathlib import Path, PurePosixPath
 
 import pytest
+
 from checkout import DEFAULT_CHECKOUT
 from skill_sources import (
     MANIFEST,

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+
 from ignore_file import IgnoreFile, IgnoreFileError
 
 IGNORE_HEADER = "# Locally symlinked third-party skills"

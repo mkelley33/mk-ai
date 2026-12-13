@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from git_checkouts import CloneError, GitError, SwitchError
 from local_git import commit_at, run_git
 from subprocess_git import SubprocessGit

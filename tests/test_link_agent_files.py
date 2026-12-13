@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+
 from link_agent_files import main, run
 
 USER_AGENTS_TEXT = "user agents\n"
