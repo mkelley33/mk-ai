@@ -38,6 +38,48 @@ class TestIgnoreFile:
             f"{IGNORE_HEADER}\n.agents/skills/archify\n.agents/skills/tdd\n\n.venv/\n"
         )
 
+    def test_patterns_stay_above_a_comment_that_follows_the_block_at_once(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text(
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n# Python\n*.pyc\n"
+        )
+
+        ignore_file.add([".agents/skills/tdd"])
+
+        assert ignore_file.path.read_text() == (
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n.agents/skills/tdd\n"
+            "# Python\n*.pyc\n"
+        )
+
+    def test_comment_between_borrowed_skills_is_part_of_the_block(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.path.write_text(
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n# pstack\n"
+            ".agents/skills/poteto\n\n.venv/\n"
+        )
+
+        ignore_file.add([".agents/skills/tdd"])
+
+        assert ignore_file.path.read_text() == (
+            f"{IGNORE_HEADER}\n.agents/skills/archify\n# pstack\n"
+            ".agents/skills/poteto\n.agents/skills/tdd\n\n.venv/\n"
+        )
+
+    def test_block_without_a_skill_yet_ends_before_a_comment_of_the_persons_own(
+        self, ignore_file: IgnoreFile
+    ) -> None:
+        ignore_file.add([".agents/skills/archify"])
+        header = ignore_file.path.read_text().removesuffix(".agents/skills/archify\n")
+        ignore_file.path.write_text(f"{header}# Python\n*.pyc\n")
+
+        ignore_file.add([".agents/skills/tdd"])
+
+        assert ignore_file.path.read_text() == (
+            f"{header}.agents/skills/tdd\n# Python\n*.pyc\n"
+        )
+
     def test_file_without_a_block_gets_one_at_the_end(
         self, ignore_file: IgnoreFile
     ) -> None:

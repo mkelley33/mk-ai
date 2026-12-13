@@ -58,9 +58,12 @@ def _no_longer_ignored(text: str, patterns: Sequence[str]) -> tuple[str, ...]:
 def _block_end(lines: Sequence[str]) -> int | None:
     """Find the line after the block of borrowed skills, or ``None`` without one.
 
-    The block is the title this script writes and the comments and borrowed
-    skills straight after it. A rule of the person's own under the skills
-    folder, anywhere else in the file, is not part of it.
+    The block is the title this script writes and what follows it at once, up
+    to its last borrowed skill; a comment between two borrowed skills is part
+    of it. A block with no borrowed skill yet is the header alone. A comment
+    after the last borrowed skill starts something of the person's own, and a
+    rule of theirs under the skills folder anywhere else in the file is not
+    part of the block either.
     """
     rules = [line.strip() for line in lines]
     title = next(
@@ -70,8 +73,13 @@ def _block_end(lines: Sequence[str]) -> int | None:
     if title is None:
         return None
     end = title + 1
-    while end < len(rules) and rules[end].startswith(("#", IGNORED_SKILLS_PREFIX)):
+    while end < len(rules) and rules[end] in IGNORE_HEADER:
         end += 1
+    for index in range(end, len(rules)):
+        if rules[index].startswith(IGNORED_SKILLS_PREFIX):
+            end = index + 1
+        elif not rules[index].startswith("#"):
+            break
     return end
 
 
