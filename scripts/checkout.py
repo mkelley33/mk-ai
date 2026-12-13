@@ -11,6 +11,8 @@ DEFAULT_CHECKOUT = Path(__file__).resolve().parents[1]
 
 SHARED_HOME = ".agents"
 SKILLS_FOLDER = "skills"
+# Where a checkout keeps its skills, from its root.
+SKILLS_PATH = Path(SHARED_HOME) / SKILLS_FOLDER
 SKILL_FILE = "SKILL.md"
 # Disabling a skill renames its skill file to this, so agents stop finding it.
 DISABLED_SKILL_FILE = "SKILL_DISABLED.md"
@@ -73,9 +75,14 @@ def holds_disabled_skill(folder: Path) -> bool:
     return (folder / DISABLED_SKILL_FILE).is_file()
 
 
+def skills_folder(checkout: Path) -> Path:
+    """Give the folder in which ``checkout`` keeps its skills."""
+    return checkout / SKILLS_PATH
+
+
 def skill_names(checkout: Path) -> tuple[str, ...]:
     """List the skills in ``checkout``, leaving out the disabled ones."""
-    skills = checkout / SHARED_HOME / SKILLS_FOLDER
+    skills = skills_folder(checkout)
     if not skills.is_dir():
         return ()
     return tuple(

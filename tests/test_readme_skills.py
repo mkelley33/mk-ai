@@ -5,10 +5,9 @@ from pathlib import Path
 
 from checkout import (
     DEFAULT_CHECKOUT,
-    SHARED_HOME,
     SKILL_FILE,
-    SKILLS_FOLDER,
     skill_names,
+    skills_folder,
 )
 
 README = DEFAULT_CHECKOUT / "README.md"
@@ -37,7 +36,7 @@ def repository_skill_names(checkout: Path) -> set[str]:
     A symlinked skill folder points at a skill kept outside the repository (a
     local, gitignored install), so the README does not document it.
     """
-    skills = checkout / SHARED_HOME / SKILLS_FOLDER
+    skills = skills_folder(checkout)
     return {name for name in skill_names(checkout) if not (skills / name).is_symlink()}
 
 
@@ -61,9 +60,9 @@ def test_readme_lists_no_skill_that_is_not_in_the_repository() -> None:
 
 def test_symlinked_skill_is_not_counted_as_a_repository_skill(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
-    add_skill(checkout / SHARED_HOME / SKILLS_FOLDER / "mk-pr")
+    add_skill(skills_folder(checkout) / "mk-pr")
     outside = tmp_path / "elsewhere" / "third-party"
     add_skill(outside)
-    (checkout / SHARED_HOME / SKILLS_FOLDER / "third-party").symlink_to(outside)
+    (skills_folder(checkout) / "third-party").symlink_to(outside)
 
     assert repository_skill_names(checkout) == {"mk-pr"}

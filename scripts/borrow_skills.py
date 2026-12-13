@@ -23,10 +23,9 @@ from pathlib import Path
 
 from checkout import (
     DEFAULT_CHECKOUT,
-    SHARED_HOME,
-    SKILLS_FOLDER,
     holds_disabled_skill,
     holds_skill,
+    skills_folder,
     worktree_refusal,
 )
 from git_checkouts import CloneError, Git, GitError, SubprocessGit
@@ -196,7 +195,7 @@ def _skill_folders(source: SkillSource) -> _SkillFolders:
 
 def _skill_links(checkout: Path, folders: Sequence[Path]) -> tuple[Link, ...]:
     """List the link each skill folder gets in the skills folder of ``checkout``."""
-    skills = checkout / SHARED_HOME / SKILLS_FOLDER
+    skills = skills_folder(checkout)
     return tuple(Link(skills / folder.name, folder) for folder in folders)
 
 

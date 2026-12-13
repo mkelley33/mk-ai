@@ -9,11 +9,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from checkout import SHARED_HOME, SKILLS_FOLDER
+from checkout import SKILLS_PATH
 
 IGNORE_FILE = ".gitignore"
 NEGATION = "!"
-IGNORED_SKILLS_PREFIX = f"{SHARED_HOME}/{SKILLS_FOLDER}/"
+IGNORED_SKILLS_PREFIX = f"{SKILLS_PATH.as_posix()}/"
 IGNORE_TITLE = "# Locally symlinked third-party skills"
 IGNORE_HEADER = (
     f"{IGNORE_TITLE} (no trailing slash: a symlink is not a",

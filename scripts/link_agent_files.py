@@ -22,6 +22,7 @@ from checkout import (
     SHARED_HOME,
     SKILLS_FOLDER,
     skill_names,
+    skills_folder,
     worktree_refusal,
 )
 from links import Link, LinkState, create_links, inspect_link, plan_links
@@ -65,7 +66,7 @@ def desired_links(checkout: Path, home: Path) -> tuple[Link, ...]:
     fixed = (
         Link(shared / USER_AGENTS_LINK, source / USER_AGENTS_SOURCE),
         Link(shared / COMPANION_FILE, source / COMPANION_FILE),
-        Link(shared / SKILLS_FOLDER, source / SKILLS_FOLDER),
+        Link(shared / SKILLS_FOLDER, skills_folder(checkout)),
         Link(
             claude / CLAUDE_INSTRUCTIONS_LINK,
             SHARED_HOME_FROM_CLAUDE / USER_AGENTS_LINK,
