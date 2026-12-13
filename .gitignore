@@ -31,6 +31,7 @@ mcp.local.json
 .zed/ai/
 .hermes/
 .openclaw/
+.archify/
 prompts/scratch/
 
 # Locally symlinked third-party skills (no trailing slash: a symlink is not a
