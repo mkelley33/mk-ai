@@ -34,6 +34,18 @@ Removing from a person's agent homes what linking put there, together with
 stale skill entries of the same form whose skill no longer exists.
 _Avoid_: Uninstalling, cleanup
 
+**Checkout**:
+A copy of a repository on a person's machine, with its files laid out to work
+on. There are two kinds: the **primary checkout** of this repository, and the
+checkout of a **skill source**, which **borrowing** clones. Where both are in
+play, say which one is meant.
+_Avoid_: Working copy, local repo
+
+**Primary checkout**:
+The **checkout** of this repository that **linking** and **borrowing** run
+from: the one that is not a worktree added to another checkout.
+_Avoid_: Main checkout, main worktree
+
 **Third-party skill**:
 A skill kept in someone else's repository, which appears among this
 repository's skills without being tracked here.
