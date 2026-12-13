@@ -13,6 +13,7 @@ creates nothing, reports every conflict, and exits with status 1.
 """
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -155,9 +156,10 @@ def link_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
 def unlink_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
     """Remove the links linking creates, and stale Claude skill links.
 
-    A destination is removed only when it is a link that leads where linking
-    would point it today, however the link spells that place. Real files,
-    real folders, and links pointing elsewhere are left alone and reported.
+    A destination is removed only when it is a link that stores exactly what
+    linking would write there today. Real files, real folders, links pointing
+    elsewhere, and a link that leads to the same place under another spelling,
+    as one made by hand may, are left alone and reported.
     See ``stale_skill_links`` for the dangling links that are also removed.
 
     Args:
@@ -186,6 +188,15 @@ def unlink_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
             continue
         if not inspection.in_place:
             lines.append(f"not linked: {destination}")
+            continue
+        # The text of the link is compared, not a path made from it: a path
+        # drops a trailing slash and spare steps, which linking never writes.
+        stored = os.readlink(destination)
+        if stored != os.fspath(inspection.link.target):
+            lines.append(
+                f"left alone: {destination} is a link to {stored}, which is not "
+                "how linking writes it"
+            )
             continue
         if not dry_run:
             destination.unlink()

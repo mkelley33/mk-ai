@@ -64,9 +64,10 @@ again finishes the job.
 | `--unlink`      | Removes the links instead of creating them.            |
 | `--home <path>` | Uses `<path>` as the home folder in place of your own. |
 
-`--unlink` removes a path only when it is a link that leads where linking
-would point it today, however the link spells that place. Real files, real
-folders, and links leading elsewhere are left alone and reported.
+`--unlink` removes a path only when it is a link that stores exactly what
+linking would write there today. Real files, real folders, links leading
+elsewhere, and a link you made by hand to the same place under another
+spelling are left alone and reported.
 
 `--unlink` also removes stale skill links that this script may not have
 created: any link directly inside `~/.claude/skills/` that points to
