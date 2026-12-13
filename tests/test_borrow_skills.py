@@ -644,6 +644,65 @@ class TestRefusing:
             for line in borrow.lines
         )
 
+    def test_blocked_checkout_does_not_hide_a_conflict_of_another_source(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        pocock.checkout.mkdir(parents=True)
+        borrow.already_cloned(archify, "archify")
+        borrow.skill("archify").mkdir(parents=True)
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert any(
+            line.startswith("conflict:") and str(pocock.checkout) in line
+            for line in borrow.lines
+        )
+        assert f"conflict: {borrow.skill('archify')} is a directory" in borrow.lines
+
+    def test_blocked_checkout_does_not_hide_a_missing_skill_of_another_source(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        pocock.checkout.mkdir(parents=True)
+        borrow.already_cloned(archify)
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert any(
+            line.startswith("conflict:") and str(pocock.checkout) in line
+            for line in borrow.lines
+        )
+        assert any(line.startswith("missing: archify") for line in borrow.lines)
+
+    def test_ignore_file_that_cannot_be_used_does_not_hide_a_conflict(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.ignore_file().write_bytes(b"\xff\xfe not text")
+        borrow.skill("archify").mkdir(parents=True)
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+        assert f"conflict: {borrow.skill('archify')} is a directory" in borrow.lines
+        assert any(str(borrow.ignore_file()) in line for line in borrow.lines)
+
+    def test_blocked_checkout_does_not_hide_an_ignore_file_that_cannot_be_used(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        pocock.checkout.mkdir(parents=True)
+        borrow.ignore_file().mkdir()
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert any(
+            line.startswith("conflict:") and str(pocock.checkout) in line
+            for line in borrow.lines
+        )
+        assert any(str(borrow.ignore_file()) in line for line in borrow.lines)
+
     def test_checkout_of_another_repository_is_a_conflict(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:

@@ -218,6 +218,8 @@ class _Borrowing:
         patterns: The pattern of every link, which is its path inside the
             checkout the ignore file belongs to.
         to_ignore: Those of the patterns that file lacks.
+        ignore_refusal: The lines that say why the ignore file cannot be used
+            as it stands, or none when it can.
     """
 
     found: tuple[_SkillFolders, ...]
@@ -227,20 +229,21 @@ class _Borrowing:
     ignore_file: IgnoreFile
     patterns: tuple[str, ...]
     to_ignore: tuple[str, ...]
+    ignore_refusal: tuple[str, ...]
 
     @property
     def refusal(self) -> tuple[str, ...]:
         """The lines that refuse the run, or none when it can go ahead.
 
         Every reason is given at once: each skill that is not in its checkout,
-        then each conflict.
+        then each conflict, then an ignore file that cannot be used.
         """
         missing = refusal(
             "Nothing was linked. These skills are not in their checkouts:",
             MISSING_LABEL,
             [reason for folders in self.found for reason in folders.missing_reasons],
         )
-        return (*missing, *self.foreseen.refusal)
+        return (*missing, *self.foreseen.refusal, *self.ignore_refusal)
 
     def lines(self, *, dry_run: bool) -> tuple[str, ...]:
         """Report every link, exception, and ignore pattern, in that order.
@@ -297,6 +300,11 @@ class _Borrowing:
         create_links(self.link_plan)
 
 
+def _cannot_be_ignored(error: IgnoreFileError) -> str:
+    """Word the refusal of a run whose links cannot be kept out of git."""
+    return f"Nothing was linked, because the links cannot be ignored: {error}"
+
+
 def _named_folders(source: SkillSource) -> tuple[Path, ...]:
     """List the skill folders a skill source names outright, cloned or not.
 
@@ -317,11 +325,9 @@ def _plan_borrowing(
     """Decide what a run would do with the checkouts it can read.
 
     Only reads: the checkouts of ``cloned``, the destinations of the links, and
-    the ignore file of ``checkout``.
-
-    Raises:
-        IgnoreFileError: If the ignore file cannot be read, or stops ignoring
-            one of the links.
+    the ignore file of ``checkout``. An ignore file that cannot be read, or
+    that stops ignoring one of the links, becomes part of the refusal, beside
+    whatever else stands in the way.
     """
     found = tuple(_skill_folders(source) for source in cloned)
     wanted = [folder for folders in found for folder in folders.folders]
@@ -332,6 +338,12 @@ def _plan_borrowing(
     patterns = tuple(
         link.destination.relative_to(checkout).as_posix() for link in link_plan.links
     )
+    try:
+        to_ignore = ignore_file.missing(patterns)
+        ignore_refusal: tuple[str, ...] = ()
+    except IgnoreFileError as error:
+        to_ignore = ()
+        ignore_refusal = (_cannot_be_ignored(error),)
     return _Borrowing(
         found=found,
         unread=tuple(unread),
@@ -339,7 +351,8 @@ def _plan_borrowing(
         foreseen=foreseen,
         ignore_file=ignore_file,
         patterns=patterns,
-        to_ignore=ignore_file.missing(patterns),
+        to_ignore=to_ignore,
+        ignore_refusal=ignore_refusal,
     )
 
 
@@ -413,12 +426,14 @@ def borrow_skills(
 
     Everything the run would do is decided before any of it is done, twice:
     once before anything is cloned, with the checkouts that exist, and again
-    after cloning if that added a checkout. A conflict or a missing skill that
-    can be seen before cloning therefore stops the run with nothing cloned;
-    one that only a new checkout reveals stops it with nothing linked or
-    ignored. A dry run reports the decision and stops. A real run writes the
-    ignore file before it creates a link, so no link is ever left for git to
-    pick up.
+    after cloning if that added a checkout. Whatever can be seen to be in the
+    way before cloning therefore stops the run with nothing cloned, and all of
+    it is listed together: a blocked checkout, a conflict, a missing skill, an
+    ignore file that cannot be used. What only a new checkout reveals stops
+    the run with nothing linked or ignored. A dry run reports the decision and
+    stops. A real run writes the ignore file and asks git whether it ignores
+    every link before it creates one, so no link is ever left for git to pick
+    up.
 
     Args:
         checkout: The root folder of the primary checkout.
@@ -452,8 +467,6 @@ def borrow_skills(
             if isinstance(inspection, _Blocked)
         ],
     )
-    if blocked:
-        return _refused(*blocked)
 
     def plan(readable: Sequence[SkillSource]) -> _Borrowing:
         """Decide what the run would do, reading only ``readable`` checkouts."""
@@ -466,10 +479,11 @@ def borrow_skills(
     already_cloned = tuple(
         inspection.source for inspection in unblocked if isinstance(inspection, _Cloned)
     )
+    borrowing = plan(already_cloned)
+    in_the_way = (*blocked, *borrowing.refusal)
+    if in_the_way:
+        return _refused(*in_the_way)
     try:
-        borrowing = plan(already_cloned)
-        if borrowing.refusal:
-            return _refused(*borrowing.refusal)
         cloned = _clone_missing(
             unblocked, git, dry_run=dry_run, clock=clock, report=report
         )
@@ -486,9 +500,7 @@ def borrow_skills(
             "problem and run it again.",
         )
     except IgnoreFileError as error:
-        return _refused(
-            f"Nothing was linked, because the links cannot be ignored: {error}"
-        )
+        return _refused(_cannot_be_ignored(error))
     except GitError as error:
         return _refused(
             "Nothing was linked, because git could not say whether the links "

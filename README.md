@@ -144,11 +144,12 @@ alone and reported as such.
   no skill folder. Whatever of this can be seen before cloning stops the run
   before anything is cloned. What a skill source holds cannot be seen until
   it is cloned, so a problem only its clone reveals stops the run after that
-  clone. It lists everything in the way that it can see and exits with status
-  1. A skill of this repository is never replaced. To settle a clash between
-  two skill sources, name the skill under `except` in the one that should not
-  provide it; the run reports it as left out. A name under `except` that no
-  skill folder has is reported as well, since it is most likely misspelt.
+  clone. It lists everything in the way that it can see, a `.gitignore` it
+  cannot use included, and exits with status 1. A skill of this repository is
+  never replaced. To settle a clash between two skill sources, name the skill
+  under `except` in the one that should not provide it; the run reports it as
+  left out. A name under `except` that no skill folder has is reported as
+  well, since it is most likely misspelt.
 - **If `.gitignore` cannot be used**, nothing is linked and it exits with
   status 1. That is a `.gitignore` it cannot read or write, or a link that git
   would still not ignore once its pattern is there, because a later `!` line
