@@ -172,6 +172,21 @@ class TestLinking:
         assert all(line.startswith("already linked: ") for line in result.lines)
         assert existing_links(home) == link_destinations(home)
 
+    def test_claude_link_made_by_hand_with_a_full_path_is_already_linked(
+        self, checkout: Path, home: Path
+    ) -> None:
+        run(checkout, home)
+        by_hand = home / ".claude" / "skills" / "mk-pr"
+        by_hand.unlink()
+        by_hand.symlink_to(home / ".agents" / "skills" / "mk-pr")
+
+        result = run(checkout, home)
+
+        assert result.exit_code == 0
+        assert f"already linked: {by_hand} -> ../../.agents/skills/mk-pr" in (
+            result.lines
+        )
+
     def test_running_again_links_a_skill_added_since(
         self, checkout: Path, home: Path
     ) -> None:
@@ -432,6 +447,27 @@ class TestUnlinking:
 
         assert other_link.readlink() == elsewhere
         assert f"left alone: {other_link} is a link to {elsewhere}" in result.lines
+
+    def test_unlinking_does_not_judge_a_link_from_the_working_folder(
+        self,
+        checkout: Path,
+        home: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        working_folder = tmp_path / "work" / "a" / "b"
+        working_folder.mkdir(parents=True)
+        unrelated = tmp_path / "work" / ".agents" / "skills" / "mk-pr"
+        unrelated.mkdir(parents=True)
+        other_link = home / ".claude" / "skills" / "mk-pr"
+        other_link.parent.mkdir(parents=True)
+        other_link.symlink_to(unrelated)
+        monkeypatch.chdir(working_folder)
+
+        result = run(checkout, home, unlink=True)
+
+        assert other_link.readlink() == unrelated
+        assert f"left alone: {other_link} is a link to {unrelated}" in result.lines
 
 
 class TestUnlinkingStaleSkillLinks:

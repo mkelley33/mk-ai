@@ -54,12 +54,15 @@ def _leads_to(destination: Path, target: Path) -> bool:
 
     A link made by hand can spell its target another way, such as relative to
     its own folder. It is in place all the same, so both ends are followed to
-    where they really are before they are compared.
+    where they really are before they are compared. A relative path is
+    followed from the folder of the link, as the link itself is, and never
+    from the folder the script happens to be run in.
     """
     stored = destination.readlink()
     if stored == target:
         return True
-    return (destination.parent / stored).resolve() == target.resolve()
+    folder = destination.parent
+    return (folder / stored).resolve() == (folder / target).resolve()
 
 
 def inspect_link(link: Link) -> Inspection:

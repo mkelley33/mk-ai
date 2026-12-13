@@ -103,6 +103,20 @@ class TestConflicts:
 
         assert plan.conflicts == (f"{place / 'a'} is a link to ../elsewhere",)
 
+    def test_relative_target_is_not_followed_from_the_working_folder(
+        self, place: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        working_folder = tmp_path / "elsewhere" / "deep"
+        working_folder.mkdir(parents=True)
+        unrelated = tmp_path / "elsewhere" / "source"
+        unrelated.mkdir()
+        (place / "a").symlink_to(unrelated)
+        monkeypatch.chdir(working_folder)
+
+        plan = plan_links([Link(place / "a", Path("..") / "source")])
+
+        assert plan.conflicts == (f"{place / 'a'} is a link to {unrelated}",)
+
     def test_file_where_a_folder_above_the_destination_belongs_is_a_conflict(
         self, place: Path, source: Path
     ) -> None:
@@ -182,6 +196,25 @@ class TestLinksInPlace:
         create_links(plan_links([Link(place / "a", source)]))
 
         assert (place / "a").readlink() == Path("..") / "source"
+
+    def test_relative_target_is_followed_from_the_folder_of_its_link(
+        self,
+        place: Path,
+        source: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        working_folder = tmp_path / "elsewhere" / "deep"
+        working_folder.mkdir(parents=True)
+        (place / "a").symlink_to(source)
+        monkeypatch.chdir(working_folder)
+
+        plan = plan_links([Link(place / "a", Path("..") / "source")])
+
+        assert plan.conflicts == ()
+        assert plan.lines(dry_run=False) == (
+            f"already linked: {place / 'a'} -> ../source",
+        )
 
     def test_link_to_a_target_that_is_gone_is_still_in_place(
         self, place: Path, tmp_path: Path
