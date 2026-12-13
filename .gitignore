@@ -107,6 +107,8 @@ prompts/scratch/
 .agents/skills/swarm
 .agents/skills/tdd
 .agents/skills/teach
+.agents/skills/tdd-pstack
+.agents/skills/teach-pstack
 .agents/skills/technical-writing
 .agents/skills/to-spec
 .agents/skills/to-tickets

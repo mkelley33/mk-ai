@@ -15,7 +15,7 @@
     "branch": "main",
     "commit": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
     "checkout": "~/projects/foss/matt-pocock-skills",
-    "skills": ["skills/engineering/*"]
+    "skills": ["skills/engineering/*", "skills/productivity/*", "skills/misc/*"]
   },
   {
     "name": "pstack",
