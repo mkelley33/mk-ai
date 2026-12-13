@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from git_checkouts import CloneError, SubprocessGit
+from git_checkouts import CloneError, GitError, SubprocessGit
 from local_git import run_git
 
 
@@ -123,3 +123,114 @@ class TestSubprocessGit:
 
         with pytest.raises(CloneError, match="exit"):
             SubprocessGit().clone(missing, "main", tmp_path / "checkout")
+
+
+class TestAskingWhatGitIgnores:
+    """Asking the real git which paths of a checkout it would not ignore."""
+
+    @pytest.fixture
+    def checkout(self, tmp_path: Path) -> Path:
+        """An empty repository to write ignore rules into."""
+        folder = tmp_path / "checkout"
+        folder.mkdir()
+        run_git(folder, "init")
+        return folder
+
+    def unignored(self, checkout: Path, rules: str, *paths: str) -> tuple[str, ...]:
+        """Ask about ``paths`` with ``rules`` as the checkout's ignore file."""
+        (checkout / ".gitignore").write_text(rules)
+        return SubprocessGit().unignored(checkout, paths)
+
+    def test_path_with_a_pattern_is_ignored(self, checkout: Path) -> None:
+        rules = ".agents/skills/alpha\n"
+
+        assert self.unignored(checkout, rules, ".agents/skills/alpha") == ()
+
+    def test_path_without_a_pattern_is_not_ignored(self, checkout: Path) -> None:
+        rules = ".agents/skills/alpha\n"
+
+        assert self.unignored(
+            checkout, rules, ".agents/skills/alpha", ".agents/skills/beta"
+        ) == (".agents/skills/beta",)
+
+    @pytest.mark.parametrize(
+        "negation",
+        ["!.agents/skills/alpha", "!/.agents/skills/alpha", "!.agents/skills/a*"],
+    )
+    def test_path_a_later_rule_takes_back_out_is_not_ignored(
+        self, checkout: Path, negation: str
+    ) -> None:
+        rules = f".agents/skills/alpha\n{negation}\n"
+
+        assert self.unignored(checkout, rules, ".agents/skills/alpha") == (
+            ".agents/skills/alpha",
+        )
+
+    def test_link_is_not_ignored_by_a_pattern_for_a_folder(
+        self, checkout: Path, tmp_path: Path
+    ) -> None:
+        (checkout / ".agents" / "skills").mkdir(parents=True)
+        (checkout / ".agents" / "skills" / "alpha").symlink_to(tmp_path)
+        rules = ".agents/skills/alpha/\n"
+
+        assert self.unignored(checkout, rules, ".agents/skills/alpha") == (
+            ".agents/skills/alpha",
+        )
+
+    def test_link_that_already_exists_is_ignored_by_its_pattern(
+        self, checkout: Path, tmp_path: Path
+    ) -> None:
+        (checkout / ".agents" / "skills").mkdir(parents=True)
+        (checkout / ".agents" / "skills" / "alpha").symlink_to(tmp_path)
+        rules = ".agents/skills/alpha\n"
+
+        assert self.unignored(checkout, rules, ".agents/skills/alpha") == ()
+
+    def test_link_that_git_already_tracks_is_not_ignored(
+        self, checkout: Path, tmp_path: Path
+    ) -> None:
+        (checkout / ".agents" / "skills").mkdir(parents=True)
+        (checkout / ".agents" / "skills" / "alpha").symlink_to(tmp_path)
+        run_git(checkout, "add", ".agents/skills/alpha")
+        run_git(checkout, "commit", "--message", "track a link")
+        rules = ".agents/skills/alpha\n"
+
+        assert self.unignored(checkout, rules, ".agents/skills/alpha") == (
+            ".agents/skills/alpha",
+        )
+
+    def test_path_with_a_space_or_an_accent_is_asked_about_as_written(
+        self, checkout: Path
+    ) -> None:
+        rules = ".agents/skills/my skill\n.agents/skills/café\n"
+
+        assert (
+            self.unignored(
+                checkout, rules, ".agents/skills/my skill", ".agents/skills/café"
+            )
+            == ()
+        )
+
+    def test_no_paths_is_nothing_to_ask(self, tmp_path: Path) -> None:
+        assert SubprocessGit().unignored(tmp_path / "nowhere", ()) == ()
+
+    def test_folder_without_git_data_has_nothing_git_could_track(
+        self, tmp_path: Path
+    ) -> None:
+        assert SubprocessGit().unignored(tmp_path, [".agents/skills/alpha"]) == ()
+
+    def test_folder_whose_git_data_is_no_repository_cannot_be_asked(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / ".git").mkdir()
+
+        with pytest.raises(GitError, match="exit"):
+            SubprocessGit().unignored(tmp_path, [".agents/skills/alpha"])
+
+    def test_git_that_cannot_be_run_cannot_be_asked(
+        self, checkout: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PATH", "")
+
+        with pytest.raises(GitError, match="could not be run"):
+            SubprocessGit().unignored(checkout, [".agents/skills/alpha"])

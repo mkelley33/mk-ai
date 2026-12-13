@@ -29,7 +29,7 @@ from checkout import (
     holds_skill,
     worktree_refusal,
 )
-from git_checkouts import CloneError, Git, SubprocessGit
+from git_checkouts import CloneError, Git, GitError, SubprocessGit
 from ignore_file import IGNORE_FILE, IgnoreFile, IgnoreFileError
 from links import Link, LinkPlan, create_links, plan_links
 from result import (
@@ -215,7 +215,9 @@ class _Borrowing:
             the skills they name outright. Only its conflicts are used, so
             that a conflict is seen before a clone wherever it can be.
         ignore_file: The file that keeps the links out of git.
-        to_ignore: The patterns that file lacks.
+        patterns: The pattern of every link, which is its path inside the
+            checkout the ignore file belongs to.
+        to_ignore: Those of the patterns that file lacks.
     """
 
     found: tuple[_SkillFolders, ...]
@@ -223,6 +225,7 @@ class _Borrowing:
     link_plan: LinkPlan
     foreseen: LinkPlan
     ignore_file: IgnoreFile
+    patterns: tuple[str, ...]
     to_ignore: tuple[str, ...]
 
     @property
@@ -267,18 +270,30 @@ class _Borrowing:
             ),
         )
 
-    def carry_out(self) -> None:
+    def carry_out(self, git: Git) -> None:
         """Ignore the links, then create them: the one step that changes anything.
 
-        The ignore file is written first, so a run that cannot write it stops
-        before any link exists, and git is never shown a link it was not told
-        to ignore.
+        The ignore file is written first, and git is then asked whether it
+        really ignores every link, so a run that cannot make it do so stops
+        before any link exists. Git is never shown a link it does not ignore.
+
+        Args:
+            git: What says which paths git would not ignore.
 
         Raises:
-            IgnoreFileError: If the ignore file cannot be written. No link has
-                been created then.
+            IgnoreFileError: If the ignore file cannot be written, or git
+                would still not ignore one of the links. No link has been
+                created then.
+            GitError: If git could not be asked. No link has been created.
         """
         self.ignore_file.add(self.to_ignore)
+        exposed = git.unignored(self.ignore_file.path.parent, self.patterns)
+        if exposed:
+            raise IgnoreFileError(
+                f"git would still not ignore {', '.join(exposed)}; look for a rule "
+                f"that takes them back out, in {self.ignore_file.path} or in "
+                "another ignore file"
+            )
         create_links(self.link_plan)
 
 
@@ -314,10 +329,18 @@ def _plan_borrowing(
     link_plan = plan_links(_skill_links(checkout, wanted))
     foreseen = plan_links(_skill_links(checkout, [*wanted, *named]))
     ignore_file = IgnoreFile(checkout / IGNORE_FILE)
-    to_ignore = ignore_file.missing(
-        [link.destination.relative_to(checkout).as_posix() for link in link_plan.links]
+    patterns = tuple(
+        link.destination.relative_to(checkout).as_posix() for link in link_plan.links
     )
-    return _Borrowing(found, tuple(unread), link_plan, foreseen, ignore_file, to_ignore)
+    return _Borrowing(
+        found=found,
+        unread=tuple(unread),
+        link_plan=link_plan,
+        foreseen=foreseen,
+        ignore_file=ignore_file,
+        patterns=patterns,
+        to_ignore=ignore_file.missing(patterns),
+    )
 
 
 def _elapsed(seconds: float) -> str:
@@ -400,7 +423,8 @@ def borrow_skills(
     Args:
         checkout: The root folder of the primary checkout.
         sources: The skill sources to borrow from.
-        git: What clones a repository and names a checkout's origin.
+        git: What clones a repository, names a checkout's origin, and says
+            which paths git would not ignore.
         dry_run: Report what would change without changing anything.
         clock: Returns the current time in seconds, to measure elapsed time.
         report: Receives each step of cloning as soon as it is known, so that
@@ -410,7 +434,7 @@ def borrow_skills(
         Exit code 0 with one line per link, exception, and ignore pattern and
         a summary, when every skill is linked and ignored. Exit code 1 with
         the lines that say why, when a conflict, a missing skill, a failed
-        clone, or an ignore file that cannot be used stopped the run.
+        clone, or a link that cannot be kept out of git stopped the run.
 
     Raises:
         OSError: If a checkout cannot be searched or a link cannot be created.
@@ -454,7 +478,7 @@ def borrow_skills(
             if borrowing.refusal:
                 return _refused(*borrowing.refusal)
         if not dry_run:
-            borrowing.carry_out()
+            borrowing.carry_out(git)
     except CloneError as error:
         return _refused(
             str(error),
@@ -464,6 +488,11 @@ def borrow_skills(
     except IgnoreFileError as error:
         return _refused(
             f"Nothing was linked, because the links cannot be ignored: {error}"
+        )
+    except GitError as error:
+        return _refused(
+            "Nothing was linked, because git could not say whether the links "
+            f"are ignored: {error}"
         )
 
     took = _elapsed(clock() - started)
@@ -494,7 +523,8 @@ def run(
         checkout: The root folder of the checkout the script belongs to.
         home: The person's home folder.
         manifest: The file listing the skill sources.
-        git: What clones a repository and names a checkout's origin.
+        git: What clones a repository, names a checkout's origin, and says
+            which paths git would not ignore.
         clock: Returns the current time in seconds, to measure elapsed time.
         report: Receives each step of cloning as soon as it is known.
         dry_run: Report what would change without changing anything.

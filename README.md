@@ -150,13 +150,18 @@ alone and reported as such.
   provide it; the run reports it as left out. A name under `except` that no
   skill folder has is reported as well, since it is most likely misspelt.
 - **If `.gitignore` cannot be used**, nothing is linked and it exits with
-  status 1. That is a `.gitignore` it cannot read or write, or one with a
-  later `!` line that stops ignoring a skill it would link.
+  status 1. That is a `.gitignore` it cannot read or write, or a link that git
+  would still not ignore once its pattern is there, because a later `!` line
+  or another ignore file takes it back out. It asks git itself before it
+  creates a link, so the spelling of such a rule does not matter. The patterns
+  it has added by then stay in `.gitignore`, where they do no harm.
 - **If a clone fails**, nothing is linked and it exits with status 1.
   Checkouts cloned before the failure are kept, so the next run carries on
   from there.
 - **`--dry-run`** shows what would change without changing anything. It cannot
-  list the skills of a skill source that is not cloned yet.
+  list the skills of a skill source that is not cloned yet, and it does not
+  ask git whether the links would be ignored, so of the rules that take a
+  link back out it notices only a `!` line spelled exactly like the pattern.
 - **`--home <path>`** uses `<path>` as the home folder in place of your own,
   which is what a leading `~/` in a `checkout` stands for.
 - **Only from the primary checkout.** Like linking, it refuses to run from a

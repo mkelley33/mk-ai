@@ -1,11 +1,13 @@
 """Tests for borrowing third-party skills from their skill sources."""
 
 import json
+import shutil
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from borrow_skills import borrow_skills, main, run
-from git_checkouts import CloneError
+from git_checkouts import CloneError, GitError
 from local_git import run_git
 from skill_sources import SkillsEntry, SkillSource
 
@@ -37,6 +39,8 @@ class FakeGit:
         self.repositories = repositories
         self.origins: dict[Path, str] = {}
         self.clones: list[tuple[str, str, Path]] = []
+        self.exposed: set[str] = set()
+        self.cannot_say_what_is_ignored = False
 
     def origin_of(self, checkout: Path) -> str | None:
         """Return the repository ``checkout`` was recorded as cloned from."""
@@ -51,6 +55,12 @@ class FakeGit:
             add_skill(checkout / skill)
         self.origins[checkout] = repository
         self.clones.append((repository, branch, checkout))
+
+    def unignored(self, checkout: Path, paths: Sequence[str]) -> tuple[str, ...]:
+        """Return the ``paths`` a test said git would not ignore."""
+        if self.cannot_say_what_is_ignored:
+            raise GitError("git check-ignore exited with status 128")
+        return tuple(path for path in paths if path in self.exposed)
 
 
 def add_skill(folder: Path, skill_file: str = "SKILL.md") -> None:
@@ -573,6 +583,31 @@ class TestIgnoring:
         assert borrow.borrowed() == ["archify"]
         assert borrow.ignore_file().read_text().endswith(".agents/skills/archify\n")
 
+    def test_link_that_git_would_still_not_ignore_stops_the_run_before_any_link(
+        self, borrow: Borrowing, archify: SkillSource, pocock: SkillSource
+    ) -> None:
+        borrow.git.exposed.add(".agents/skills/tdd")
+
+        exit_code = borrow(archify, pocock)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any(
+            "git" in line and ".agents/skills/tdd" in line for line in borrow.lines
+        )
+        assert ".agents/skills/tdd\n" in borrow.ignore_file().read_text()
+
+    def test_git_that_cannot_say_what_it_ignores_stops_the_run_before_any_link(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.git.cannot_say_what_is_ignored = True
+
+        exit_code = borrow(archify)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any("status 128" in line for line in borrow.lines)
+
     def test_dry_run_reports_an_ignore_file_that_cannot_be_read(
         self, borrow: Borrowing, archify: SkillSource
     ) -> None:
@@ -1033,6 +1068,7 @@ class TestCommandLine:
         run_git(origin, "init", "--initial-branch", "main")
         run_git(origin, "add", ".")
         run_git(origin, "commit", "--message", "alpha")
+        run_git(checkout, "init")
         manifest = checkout / "scripts" / "third-party-skills.json"
         manifest.parent.mkdir()
         manifest.write_text(
@@ -1095,6 +1131,32 @@ class TestCommandLine:
         assert exit_code == 1
         assert f"conflict: {in_the_way} is a directory" in captured.err
         assert captured.out == ""
+
+    def test_rule_that_takes_a_link_back_out_under_another_spelling_is_refused(
+        self, project: Path, home: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (project / ".gitignore").write_text(
+            "# Locally symlinked third-party skills\n"
+            ".agents/skills/alpha\n"
+            "\n"
+            "!/.agents/skills/alpha\n"
+        )
+
+        exit_code = main(["--home", str(home)], checkout=project)
+
+        assert exit_code == 1
+        assert not (project / ".agents" / "skills" / "alpha").is_symlink()
+        assert ".agents/skills/alpha" in capsys.readouterr().err
+
+    def test_checkout_without_git_data_is_borrowed_into(
+        self, project: Path, home: Path
+    ) -> None:
+        shutil.rmtree(project / ".git")
+
+        exit_code = main(["--home", str(home)], checkout=project)
+
+        assert exit_code == 0
+        assert (project / ".agents" / "skills" / "alpha").is_symlink()
 
     def test_successful_run_prints_nothing_to_the_error_stream(
         self, project: Path, home: Path, capfd: pytest.CaptureFixture[str]
