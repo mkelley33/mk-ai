@@ -113,12 +113,12 @@ class _Checkouts:
 
 
 @dataclass(frozen=True)
-class _SkillFolders:
-    """What a skill source's entries found in its checkout.
+class _Offer:
+    """What a skill source offers: what its skills entries name in its checkout.
 
     Attributes:
         source: The skill source whose checkout was searched.
-        folders: The skill folders to borrow.
+        to_borrow: The skill folders to borrow.
         left_out: The skill folders found but left out, as exceptions of
             the skill source.
         unmatched: The skills entries that found no skill folder.
@@ -127,7 +127,7 @@ class _SkillFolders:
     """
 
     source: SkillSource
-    folders: tuple[Path, ...]
+    to_borrow: tuple[Path, ...]
     left_out: tuple[Path, ...]
     unmatched: tuple[str, ...]
     unused_exceptions: tuple[str, ...]
@@ -214,7 +214,7 @@ def _matching_folders(
     return tuple(sorted(child for child in folder.iterdir() if _can_be_borrowed(child)))
 
 
-def _skill_folders(source: SkillSource) -> _SkillFolders:
+def _offer_of(source: SkillSource) -> _Offer:
     """Find the skill folders a skill source offers. Its checkout must exist."""
     matched: list[Path] = []
     unmatched: list[str] = []
@@ -226,9 +226,9 @@ def _skill_folders(source: SkillSource) -> _SkillFolders:
     # Two entries can name one folder; it is still one skill.
     distinct = tuple(dict.fromkeys(matched))
     names = {folder.name for folder in distinct}
-    return _SkillFolders(
+    return _Offer(
         source=source,
-        folders=tuple(f for f in distinct if f.name not in source.exceptions),
+        to_borrow=tuple(f for f in distinct if f.name not in source.exceptions),
         left_out=tuple(f for f in distinct if f.name in source.exceptions),
         unmatched=tuple(unmatched),
         unused_exceptions=tuple(n for n in source.exceptions if n not in names),
@@ -248,13 +248,15 @@ class _Borrowing:
     A dry run reports it and stops there; a real run carries it out first.
 
     Attributes:
-        found: What each skill source that has a checkout offers.
-        unread: The skill sources with no checkout to read, as in a dry run
-            before their first clone.
+        offers: What each skill source that has a checkout offers.
+        without_checkout: The skill sources with no checkout to read, as in a
+            dry run before their first clone.
         link_plan: The links to create, and whatever stands in their way.
-        foreseen: Those links together with the ones ``unread`` will need for
-            the skills they name outright. Only its conflicts are used, so
-            that a conflict is seen before a clone wherever it can be.
+        known_link_plan: A plan for every link known so far: those of
+            ``link_plan``, and the ones the skill sources without a checkout
+            will need for the skills they name outright. Only its conflicts
+            are used, so that a conflict is seen before a clone wherever it
+            can be.
         ignore_file: The file that keeps the links out of git.
         patterns: The pattern of every link, which is its path inside the
             checkout the ignore file belongs to.
@@ -263,10 +265,10 @@ class _Borrowing:
             as it stands, or none when it can.
     """
 
-    found: tuple[_SkillFolders, ...]
-    unread: tuple[SkillSource, ...]
+    offers: tuple[_Offer, ...]
+    without_checkout: tuple[SkillSource, ...]
     link_plan: LinkPlan
-    foreseen: LinkPlan
+    known_link_plan: LinkPlan
     ignore_file: IgnoreFile
     patterns: tuple[str, ...]
     to_ignore: tuple[str, ...]
@@ -282,9 +284,9 @@ class _Borrowing:
         missing = refusal(
             "Nothing was linked. These skills are not in their checkouts:",
             MISSING_LABEL,
-            [reason for folders in self.found for reason in folders.missing_reasons],
+            [reason for offer in self.offers for reason in offer.missing_reasons],
         )
-        return (*missing, *self.foreseen.refusal, *self.ignore_refusal)
+        return (*missing, *self.known_link_plan.refusal, *self.ignore_refusal)
 
     def lines(self, *, dry_run: bool) -> tuple[str, ...]:
         """Report every link, exception, and ignore pattern, in that order.
@@ -296,16 +298,12 @@ class _Borrowing:
         ignored = "would ignore" if dry_run else "ignored"
         return (
             *self.link_plan.lines(dry_run=dry_run),
-            *(line for folders in self.found for line in folders.left_out_lines),
-            *(
-                line
-                for folders in self.found
-                for line in folders.unused_exception_lines
-            ),
+            *(line for offer in self.offers for line in offer.left_out_lines),
+            *(line for offer in self.offers for line in offer.unused_exception_lines),
             *(
                 f"would link: {skills_entry.written!r} from {source.checkout} "
                 "once cloned"
-                for source in self.unread
+                for source in self.without_checkout
                 for skills_entry in source.skills
             ),
             *(
@@ -361,7 +359,9 @@ def _named_folders(source: SkillSource) -> tuple[Path, ...]:
 
 
 def _plan_borrowing(
-    checkout: Path, cloned: Sequence[SkillSource], unread: Sequence[SkillSource]
+    checkout: Path,
+    cloned: Sequence[SkillSource],
+    without_checkout: Sequence[SkillSource],
 ) -> _Borrowing:
     """Decide what a run would do with the checkouts it can read.
 
@@ -370,11 +370,11 @@ def _plan_borrowing(
     ignore file that cannot be read, or that stops ignoring one of the links,
     becomes part of the refusal, beside whatever else stands in the way.
     """
-    found = tuple(_skill_folders(source) for source in cloned)
-    wanted = [folder for folders in found for folder in folders.folders]
-    named = [folder for source in unread for folder in _named_folders(source)]
+    offers = tuple(_offer_of(source) for source in cloned)
+    wanted = [folder for offer in offers for folder in offer.to_borrow]
+    named = [folder for source in without_checkout for folder in _named_folders(source)]
     link_plan = plan_links(_skill_links(checkout, wanted))
-    foreseen = plan_links(_skill_links(checkout, [*wanted, *named]))
+    known_link_plan = plan_links(_skill_links(checkout, [*wanted, *named]))
     ignore_file = IgnoreFile(checkout / IGNORE_FILE)
     patterns = tuple(
         link.destination.relative_to(checkout).as_posix() for link in link_plan.links
@@ -386,10 +386,10 @@ def _plan_borrowing(
         to_ignore = ()
         ignore_refusal = (_cannot_be_ignored(error),)
     return _Borrowing(
-        found=found,
-        unread=tuple(unread),
+        offers=offers,
+        without_checkout=tuple(without_checkout),
         link_plan=link_plan,
-        foreseen=foreseen,
+        known_link_plan=known_link_plan,
         ignore_file=ignore_file,
         patterns=patterns,
         to_ignore=to_ignore,
@@ -503,8 +503,8 @@ def borrow_skills(
 
     def plan(readable: Sequence[SkillSource]) -> _Borrowing:
         """Decide what the run would do, reading only ``readable`` checkouts."""
-        unread = tuple(source for source in sources if source not in readable)
-        return _plan_borrowing(checkout, readable, unread)
+        without_checkout = tuple(source for source in sources if source not in readable)
+        return _plan_borrowing(checkout, readable, without_checkout)
 
     borrowing = plan(checkouts.cloned)
     in_the_way = (*checkouts.refusal, *borrowing.refusal)
