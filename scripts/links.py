@@ -8,7 +8,6 @@ a conflict is refused whole; a plan without one can be carried out and reported.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum
 from pathlib import Path
 
 from result import CONFLICT_LABEL, refusal
@@ -24,21 +23,42 @@ class Link:
     target: Path
 
 
-class LinkState(Enum):
-    """What currently occupies a link's destination."""
+@dataclass(frozen=True)
+class Unblocked:
+    """A link whose destination is free, or already holds the link.
 
-    MISSING = "missing"
-    LINKED = "linked"
-    BLOCKED = "blocked"
+    Attributes:
+        link: The link.
+        in_place: Whether its destination already holds it. If not, it is yet
+            to be created.
+    """
+
+    link: Link
+    in_place: bool
 
 
 @dataclass(frozen=True)
-class Inspection:
-    """The state of one link's destination, with the blocker if there is one."""
+class Blocked:
+    """A link whose destination holds something else, or cannot exist.
+
+    Attributes:
+        link: The link.
+        blocker: What is in its way.
+    """
 
     link: Link
-    state: LinkState
-    blocker: str = ""
+    blocker: str
+
+    @property
+    def in_place(self) -> bool:
+        """A blocked link is never in place."""
+        return False
+
+
+# What occupies a link's destination. Only a blocked link has a blocker, and
+# only one that is not blocked can be in place. Either kind can be asked
+# whether it is in place, so only what needs the blocker tells them apart.
+type Inspection = Unblocked | Blocked
 
 
 def _blocking_ancestor(destination: Path) -> Path | None:
@@ -70,20 +90,16 @@ def inspect_link(link: Link) -> Inspection:
     destination = link.destination
     ancestor = _blocking_ancestor(destination)
     if ancestor is not None:
-        return Inspection(link, LinkState.BLOCKED, f"{ancestor} is not a directory")
+        return Blocked(link, f"{ancestor} is not a directory")
     if destination.is_symlink():
         if _leads_to(destination, link.target):
-            return Inspection(link, LinkState.LINKED)
-        return Inspection(
-            link,
-            LinkState.BLOCKED,
-            f"{destination} is a link to {destination.readlink()}",
-        )
+            return Unblocked(link, in_place=True)
+        return Blocked(link, f"{destination} is a link to {destination.readlink()}")
     if destination.is_dir():
-        return Inspection(link, LinkState.BLOCKED, f"{destination} is a directory")
+        return Blocked(link, f"{destination} is a directory")
     if destination.exists():
-        return Inspection(link, LinkState.BLOCKED, f"{destination} is a file")
-    return Inspection(link, LinkState.MISSING)
+        return Blocked(link, f"{destination} is a file")
+    return Unblocked(link, in_place=False)
 
 
 def _target_clashes(links: Sequence[Link]) -> tuple[str, ...]:
@@ -126,7 +142,7 @@ class LinkPlan:
         blockers = (
             inspection.blocker
             for inspection in self.inspections
-            if inspection.state is LinkState.BLOCKED
+            if isinstance(inspection, Blocked)
         )
         return tuple(dict.fromkeys((*_target_clashes(self.links), *blockers)))
 
@@ -147,7 +163,7 @@ class LinkPlan:
         """
         verb = "would link" if dry_run else "linked"
         return tuple(
-            f"{'already linked' if inspection.state is LinkState.LINKED else verb}: "
+            f"{'already linked' if inspection.in_place else verb}: "
             f"{inspection.link.destination} -> {inspection.link.target}"
             for inspection in self.inspections
         )
@@ -186,7 +202,7 @@ def create_links(plan: LinkPlan) -> None:
     if plan.conflicts:
         raise ValueError("a plan with a conflict creates no links")
     for inspection in plan.inspections:
-        if inspection.state is not LinkState.MISSING:
+        if inspection.in_place:
             continue
         link = inspection.link
         link.destination.parent.mkdir(parents=True, exist_ok=True)

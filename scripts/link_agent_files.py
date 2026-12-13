@@ -25,7 +25,7 @@ from checkout import (
     skills_folder,
     worktree_refusal,
 )
-from links import Link, LinkState, create_links, inspect_link, plan_links
+from links import Blocked, Link, create_links, inspect_link, plan_links
 from result import (
     EXIT_OK,
     EXIT_REFUSED,
@@ -172,11 +172,11 @@ def unlink_agent_files(checkout: Path, home: Path, *, dry_run: bool) -> Result:
     lines: list[str] = []
     for inspection in inspections:
         destination = inspection.link.destination
-        if inspection.state is LinkState.MISSING:
-            lines.append(f"not linked: {destination}")
-            continue
-        if inspection.state is LinkState.BLOCKED:
+        if isinstance(inspection, Blocked):
             lines.append(f"left alone: {inspection.blocker}")
+            continue
+        if not inspection.in_place:
+            lines.append(f"not linked: {destination}")
             continue
         if not dry_run:
             destination.unlink()
