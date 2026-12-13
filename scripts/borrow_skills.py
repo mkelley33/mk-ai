@@ -407,11 +407,6 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
-def _refused(*lines: str) -> Result:
-    """End a run that changes nothing more, with the lines that say why."""
-    return Result(EXIT_REFUSED, lines)
-
-
 def _clone_missing(
     unblocked: Sequence[_Unblocked],
     git: Git,
@@ -509,7 +504,7 @@ def borrow_skills(
     borrowing = plan(checkouts.cloned)
     in_the_way = (*checkouts.refusal, *borrowing.refusal)
     if in_the_way:
-        return _refused(*in_the_way)
+        return Result(EXIT_REFUSED, in_the_way)
     try:
         cloned = _clone_missing(
             checkouts.unblocked, git, dry_run=dry_run, clock=clock, report=report
@@ -517,22 +512,23 @@ def borrow_skills(
         if cloned != checkouts.cloned:
             borrowing = plan(cloned)
             if borrowing.refusal:
-                return _refused(*borrowing.refusal)
+                return Result(EXIT_REFUSED, borrowing.refusal)
         if not dry_run:
             borrowing.carry_out(git)
     except CloneError as error:
-        return _refused(
-            str(error),
+        kept = (
             "Nothing was linked. Checkouts already cloned are kept, so fix the "
-            "problem and run it again.",
+            "problem and run it again."
         )
+        return Result(EXIT_REFUSED, (str(error), kept))
     except IgnoreFileError as error:
-        return _refused(_cannot_be_ignored(error))
+        return Result(EXIT_REFUSED, (_cannot_be_ignored(error),))
     except GitError as error:
-        return _refused(
+        unasked = (
             "Nothing was linked, because git could not say whether the links "
             f"are ignored: {error}"
         )
+        return Result(EXIT_REFUSED, (unasked,))
 
     took = _elapsed(clock() - started)
     if dry_run:
@@ -580,19 +576,22 @@ def run(
     """
     wrong_checkout = worktree_refusal(checkout)
     if wrong_checkout:
-        return _refused(*wrong_checkout)
+        return Result(EXIT_REFUSED, wrong_checkout)
     try:
         text = manifest.read_text(encoding="utf-8")
     except UnicodeDecodeError:
-        return _refused(
+        unreadable = (
             f"Cannot read the skill sources in {manifest}: it is not UTF-8 text"
         )
+        return Result(EXIT_REFUSED, (unreadable,))
     except OSError as error:
-        return _refused(f"Cannot read the skill sources in {manifest}: {error}")
+        unreadable = f"Cannot read the skill sources in {manifest}: {error}"
+        return Result(EXIT_REFUSED, (unreadable,))
     try:
         sources = parse_manifest(text, home)
     except ManifestError as error:
-        return _refused(f"Cannot use the skill sources in {manifest}: {error}")
+        unusable = f"Cannot use the skill sources in {manifest}: {error}"
+        return Result(EXIT_REFUSED, (unusable,))
     return borrow_skills(
         checkout, sources, git, dry_run=dry_run, clock=clock, report=report
     )
