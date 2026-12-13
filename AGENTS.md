@@ -100,3 +100,9 @@ Ask for approval before:
   that way, so whether a link counted as in place depended on where the script
   was run, and every test passed because none used a relative target. A test
   of a rule about paths changes the working folder first.
+- **Search for the new name before a rename, in every scope that will use
+  it.** A helper that lost its leading underscore to be imported elsewhere
+  took a name its own caller already gave a local variable, so the call
+  reached the variable, a tuple, instead of the function. Renaming by pattern
+  cannot see that; only the tests did. Look the new name up first, and pick
+  another if it is taken.
