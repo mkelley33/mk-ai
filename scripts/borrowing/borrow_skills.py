@@ -4,7 +4,9 @@ Borrowing reads the skill sources listed in ``scripts/third-party-skills.json``,
 clones each one this machine does not have yet, puts each checkout at the commit
 its entry pins, and makes its skills appear in this checkout's skills folder as
 symbolic links that git ignores. Nothing is copied. A checkout that is already
-at its pinned commit is left exactly as it is, and none is ever pulled.
+at its pinned commit is left exactly as it is, and none is ever pulled. A skill
+its entry renames is linked under the new name, and its skill file is changed
+to give that name.
 
 Run it from the primary checkout, never from a linked worktree:
 

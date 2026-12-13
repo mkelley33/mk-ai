@@ -255,6 +255,56 @@ class TestCommits:
         assert (full_clone / "FILE").read_text() == "my own\n"
         assert git.commit_of(full_clone) == latest
 
+    def test_restore_puts_a_changed_file_back_as_its_commit_holds_it(
+        self, full_clone: Path
+    ) -> None:
+        (full_clone / "FILE").write_text("my own\n")
+
+        SubprocessGit().restore(full_clone, ["FILE"])
+
+        assert (full_clone / "FILE").read_text() == "third\n"
+
+    def test_restore_puts_back_a_change_that_was_staged(self, full_clone: Path) -> None:
+        (full_clone / "FILE").write_text("my own\n")
+        run_git(full_clone, "add", "FILE")
+
+        SubprocessGit().restore(full_clone, ["FILE"])
+
+        assert (full_clone / "FILE").read_text() == "third\n"
+
+    def test_restore_leaves_every_other_change_alone(self, full_clone: Path) -> None:
+        (full_clone / "OTHER").write_text("my own\n")
+
+        SubprocessGit().restore(full_clone, ["FILE"])
+
+        assert (full_clone / "OTHER").read_text() == "my own\n"
+
+    def test_restore_lets_a_switch_through_that_the_change_would_have_stopped(
+        self, origin: Path, full_clone: Path
+    ) -> None:
+        (full_clone / "FILE").write_text("my own\n")
+        git = SubprocessGit()
+
+        git.restore(full_clone, ["FILE"])
+        git.switch_to(full_clone, commit_at(origin, "main~1"))
+
+        assert (full_clone / "FILE").read_text() == "second\n"
+
+    def test_restore_of_nothing_asks_git_nothing(self, tmp_path: Path) -> None:
+        SubprocessGit().restore(tmp_path / "no-checkout", [])
+
+    def test_restore_of_a_file_git_does_not_track_fails(self, full_clone: Path) -> None:
+        with pytest.raises(GitError, match="git restore exited with status"):
+            SubprocessGit().restore(full_clone, ["MISSING"])
+
+    def test_restore_fails_when_git_cannot_be_run(
+        self, full_clone: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PATH", "")
+
+        with pytest.raises(GitError, match="could not be run"):
+            SubprocessGit().restore(full_clone, ["FILE"])
+
     def test_switch_to_a_commit_the_repository_lacks_fails(self, clone: Path) -> None:
         with pytest.raises(SwitchError, match="git fetch exited with status"):
             SubprocessGit().switch_to(clone, "f" * 40)

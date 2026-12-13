@@ -54,6 +54,10 @@ class FakeGit:
         self.exposed: set[str] = set()
         self.cannot_say_what_is_ignored = False
         self.cannot_be_run = False
+        self.committed: dict[Path, str] = {}
+        self.restores: list[tuple[Path, tuple[str, ...]]] = []
+        self.restores_when_switched: list[tuple[Path, tuple[str, ...]]] = []
+        self.cannot_restore = False
 
     def origin_of(self, checkout: Path) -> str | None:
         """Return the repository ``checkout`` was recorded as cloned from."""
@@ -86,6 +90,17 @@ class FakeGit:
             add_skill(checkout / skill)
         self.commits[checkout] = commit
         self.switches.append((checkout, commit))
+        self.restores_when_switched = list(self.restores)
+
+    def restore(self, checkout: Path, paths: Sequence[str]) -> None:
+        """Put each of ``paths`` back as a test said its commit holds it."""
+        if self.cannot_restore:
+            raise GitError("git restore exited with status 1")
+        for path in paths:
+            file = checkout / path
+            if file in self.committed:
+                file.write_text(self.committed[file])
+        self.restores.append((checkout, tuple(paths)))
 
     def unignored(self, checkout: Path, paths: Sequence[str]) -> tuple[str, ...]:
         """Return the ``paths`` a test said git would not ignore."""
@@ -111,6 +126,13 @@ def add_skill(folder: Path, skill_file: str = "SKILL.md") -> None:
     (folder / skill_file).write_text(f"# {folder.name}\n")
 
 
+def name_skill(folder: Path, name: str, skill_file: str = "SKILL.md") -> Path:
+    """Give the skill in ``folder`` a skill file that names it ``name``."""
+    file = folder / skill_file
+    file.write_text(f"---\nname: {name}\ndescription: A skill.\n---\n\n# Skill\n")
+    return file
+
+
 def source(
     home: Path,
     name: str,
@@ -119,6 +141,7 @@ def source(
     branch: str = "main",
     commit: str = PINNED,
     exceptions: tuple[str, ...] = (),
+    renames: tuple[tuple[str, str], ...] = (),
 ) -> SkillSource:
     """Build a skill source whose checkout sits under ``home``."""
     return SkillSource(
@@ -129,6 +152,7 @@ def source(
         checkout=home / "foss" / name,
         skills=tuple(SkillsEntry.parse(written) for written in skills),
         exceptions=exceptions,
+        renames=renames,
     )
 
 
@@ -616,6 +640,259 @@ class TestLeavingSkillsOut:
         exit_code = borrow(pocock)
 
         assert exit_code == 0
+        assert borrow.borrowed() == []
+
+
+class TestRenaming:
+    """Borrowing a skill under another name than its folder's."""
+
+    @pytest.fixture
+    def renaming(self, home: Path) -> SkillSource:
+        """A skill source that borrows its ``tdd`` as ``pocock-tdd``."""
+        return source(
+            home,
+            "matt-pocock",
+            POCOCK_URL,
+            "skills/engineering/*",
+            renames=(("tdd", "pocock-tdd"),),
+        )
+
+    @pytest.fixture
+    def skill_file(self, borrow: Borrowing, renaming: SkillSource) -> Path:
+        """The skill file of ``tdd`` in a checkout cloned earlier, naming it tdd."""
+        borrow.already_cloned(
+            renaming, "skills/engineering/tdd", "skills/engineering/triage"
+        )
+        return name_skill(renaming.checkout / "skills" / "engineering" / "tdd", "tdd")
+
+    def test_renamed_skill_is_linked_under_its_new_name(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        exit_code = borrow(renaming)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["pocock-tdd", "triage"]
+        assert borrow.skill("pocock-tdd").readlink() == skill_file.parent
+
+    def test_skill_file_names_the_skill_by_its_new_name(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow(renaming)
+
+        assert skill_file.read_text() == (
+            "---\nname: pocock-tdd\ndescription: A skill.\n---\n\n# Skill\n"
+        )
+
+    def test_skill_that_is_not_renamed_keeps_its_skill_file(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        triage = name_skill(skill_file.parent.parent / "triage", "triage")
+        before = triage.read_text()
+
+        borrow(renaming)
+
+        assert triage.read_text() == before
+
+    def test_line_endings_of_the_skill_file_are_kept(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        skill_file.write_bytes(b"---\r\nname: tdd\r\n---\r\n")
+
+        borrow(renaming)
+
+        assert skill_file.read_bytes() == b"---\r\nname: pocock-tdd\r\n---\r\n"
+
+    def test_disabled_skill_is_renamed_in_its_disabled_skill_file(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        disabled = skill_file.rename(skill_file.with_name("SKILL_DISABLED.md"))
+
+        borrow(renaming)
+
+        assert "name: pocock-tdd\n" in disabled.read_text()
+
+    def test_new_name_is_what_the_ignore_file_ignores(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow(renaming)
+
+        ignored = borrow.ignore_file().read_text().splitlines()
+        assert ".agents/skills/pocock-tdd" in ignored
+        assert ".agents/skills/tdd" not in ignored
+
+    def test_link_under_the_folder_name_is_removed(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow.skill("tdd").symlink_to(skill_file.parent)
+
+        exit_code = borrow(renaming)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["pocock-tdd", "triage"]
+        assert f"unlinked: {borrow.skill('tdd')} (now pocock-tdd)" in borrow.lines
+
+    def test_link_under_the_folder_name_that_leads_elsewhere_is_left_alone(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path, home: Path
+    ) -> None:
+        add_skill(home / "mine" / "tdd")
+        borrow.skill("tdd").symlink_to(home / "mine" / "tdd")
+
+        borrow(renaming)
+
+        assert borrow.skill("tdd").readlink() == home / "mine" / "tdd"
+
+    def test_renaming_lets_two_sources_hold_a_skill_of_the_same_name(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path, home: Path
+    ) -> None:
+        other = source(home, "pstack", ARCHIFY_URL, "tdd")
+        borrow.already_cloned(other, "tdd")
+
+        exit_code = borrow(renaming, other)
+
+        assert exit_code == 0
+        assert borrow.skill("tdd").readlink() == other.checkout / "tdd"
+        assert borrow.skill("pocock-tdd").readlink() == skill_file.parent
+
+    def test_named_skill_is_checked_under_its_new_name_before_its_clone(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        renamed = source(
+            home, "archify", ARCHIFY_URL, "archify", renames=(("archify", "mk-pr"),)
+        )
+
+        exit_code = borrow(renamed)
+
+        assert exit_code == 1
+        assert borrow.git.clones == []
+
+    def test_reports_each_skill_it_renames(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow(renaming)
+
+        assert f"renamed: {skill_file} now names pocock-tdd" in borrow.lines
+
+    def test_borrowing_again_reports_the_skill_as_already_renamed(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow(renaming)
+        renamed = skill_file.read_text()
+
+        exit_code = borrow(renaming)
+
+        assert exit_code == 0
+        assert skill_file.read_text() == renamed
+        assert f"already renamed: {skill_file} now names pocock-tdd" in borrow.lines
+
+    def test_skill_file_that_names_no_skill_stops_the_run_before_any_link(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        skill_file.write_text("# tdd\n")
+
+        exit_code = borrow(renaming)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert not borrow.ignore_file().exists()
+        assert any(
+            f"{skill_file} has no 'name:' line to change" in line
+            for line in borrow.lines
+        )
+
+    def test_name_outside_the_front_matter_is_not_taken_for_the_skills_name(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        skill_file.write_text("---\ndescription: A skill.\n---\nname: tdd\n")
+
+        exit_code = borrow(renaming)
+
+        assert exit_code == 1
+        assert skill_file.read_text().endswith("name: tdd\n")
+
+    def test_skill_file_that_cannot_be_written_stops_the_run_before_any_link(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        skill_file.chmod(0o400)
+
+        exit_code = borrow(renaming)
+
+        assert exit_code == 1
+        assert borrow.borrowed() == []
+        assert any(f"{skill_file} cannot be written" in line for line in borrow.lines)
+
+    def test_rename_that_names_no_skill_is_reported(
+        self, borrow: Borrowing, home: Path
+    ) -> None:
+        misspelt = source(
+            home, "archify", ARCHIFY_URL, "archify", renames=(("archfy", "diagrams"),)
+        )
+
+        exit_code = borrow(misspelt)
+
+        assert exit_code == 0
+        assert borrow.borrowed() == ["archify"]
+        assert (
+            "nothing to rename: archify has no skill folder named 'archfy'"
+            in borrow.lines
+        )
+
+    def test_dry_run_reports_the_rename_without_making_it(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow.skill("tdd").symlink_to(skill_file.parent)
+        before = skill_file.read_text()
+
+        exit_code = borrow(renaming, dry_run=True)
+
+        assert exit_code == 0
+        assert skill_file.read_text() == before
+        assert borrow.borrowed() == ["tdd"]
+        assert f"would rename: {skill_file} now names pocock-tdd" in borrow.lines
+        assert f"would unlink: {borrow.skill('tdd')} (now pocock-tdd)" in borrow.lines
+
+    def test_renamed_skill_file_is_restored_before_its_checkout_is_switched(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow.git.commits[renaming.checkout] = ELSEWHERE
+
+        borrow(renaming)
+
+        restored = (renaming.checkout, ("skills/engineering/tdd/SKILL.md",))
+        assert borrow.git.restores_when_switched == [restored]
+
+    def test_skill_is_renamed_again_after_its_checkout_is_switched(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow.git.committed[skill_file] = skill_file.read_text()
+        borrow(renaming)
+        borrow.git.commits[renaming.checkout] = ELSEWHERE
+
+        exit_code = borrow(renaming)
+
+        assert exit_code == 0
+        assert borrow.git.restores != []
+        assert "name: pocock-tdd\n" in skill_file.read_text()
+
+    def test_source_that_renames_nothing_restores_nothing_before_a_switch(
+        self, borrow: Borrowing, archify: SkillSource
+    ) -> None:
+        borrow.already_cloned(archify, "archify")
+        borrow.git.commits[archify.checkout] = ELSEWHERE
+
+        borrow(archify)
+
+        assert borrow.git.restores == []
+
+    def test_skill_file_that_cannot_be_restored_stops_the_run_unswitched(
+        self, borrow: Borrowing, renaming: SkillSource, skill_file: Path
+    ) -> None:
+        borrow.git.commits[renaming.checkout] = ELSEWHERE
+        borrow.git.cannot_restore = True
+
+        exit_code = borrow(renaming)
+
+        assert exit_code == 1
+        assert borrow.git.switches == []
         assert borrow.borrowed() == []
 
 

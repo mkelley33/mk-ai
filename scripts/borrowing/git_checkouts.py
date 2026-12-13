@@ -23,7 +23,7 @@ class SwitchError(RuntimeError):
 
 
 class Git(Protocol):
-    """The five things borrowing needs from git."""
+    """The six things borrowing needs from git."""
 
     def origin_of(self, checkout: Path) -> str | None:
         """Return the repository ``checkout`` was cloned from, if it is a checkout.
@@ -51,6 +51,13 @@ class Git(Protocol):
 
         Raises:
             SwitchError: If the commit could not be fetched or checked out.
+        """
+
+    def restore(self, checkout: Path, paths: Sequence[str]) -> None:
+        """Put the files at ``paths`` inside ``checkout`` back as its commit has them.
+
+        Raises:
+            GitError: If git could not be asked, or a file is not one it tracks.
         """
 
     def unignored(self, checkout: Path, paths: Sequence[str]) -> tuple[str, ...]:

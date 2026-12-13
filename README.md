@@ -121,6 +121,7 @@ skill source, listed in
 | `checkout`    | The folder the clone lives in: an absolute path, or one starting with `~/` for your home folder.                                |
 | `skills`      | Paths inside the checkout: a skill folder, or `<folder>/*` for every skill folder directly inside a folder.                     |
 | `except`      | Optional names of skill folders to leave out of what `skills` finds, for example a skill another skill source already provides. |
+| `rename`      | Optional new names for skills, as `{"<skill folder name>": "<new name>"}`, in lowercase letters, digits, and hyphens.           |
 
 A skill folder is one holding a `SKILL.md`, or a `SKILL_DISABLED.md` so that a
 skill you disabled stays borrowed and `/mk-enable-skills` can bring it back.
@@ -141,7 +142,9 @@ It works through the skill sources in order, numbering each one as a step:
    branch is moved: the commit is checked out on its own. A checkout already
    at its pinned commit is left exactly as it is, whatever branch it is on.
    Changes you have not committed are kept, and a switch that would overwrite
-   one stops the run.
+   one stops the run. The one exception is the skill file of a skill listed
+   under `rename`: it is put back as its commit has it before the switch, so
+   anything else you changed in that file is lost.
 3. **Links** each skill folder at `.agents/skills/<folder name>`, printing the
    full path of the link and of the folder it points to. The skills linked are
    the ones the pinned commit holds.
@@ -151,6 +154,26 @@ It works through the skill sources in order, numbering each one as a step:
 
 To take a newer version of a skill source, change its `commit` and run the
 script again.
+
+To borrow a skill under another name, list it under `rename` in its skill
+source, for example `"rename": {"tdd": "pstack-tdd"}`, and run the script
+again. It then:
+
+- links the skill at `.agents/skills/pstack-tdd` and ignores that path;
+- changes the `name:` line in the front matter of the skill's `SKILL.md` (or
+  `SKILL_DISABLED.md`) inside the skill source's checkout, which leaves that
+  checkout with a change git reports as not committed;
+- removes the link `.agents/skills/tdd` if it led to the same skill folder,
+  after the new link exists. A link there that leads anywhere else is left
+  alone, and so is its line in `.gitignore`.
+
+A skill file with no `name:` line in its front matter stops the run before
+anything is linked. A name under `rename` that no borrowed skill folder has
+is reported, since it is most likely misspelt. Taking a name out of `rename`
+again does not undo the rename: put the `name:` line back yourself and remove
+the link. After a rename, `scripts/mk_ai.py link` gives Claude a link under
+the new name; the one it had under the old name is left dangling until
+`link --unlink` removes it.
 
 Its last lines give the number of skills borrowed, the total elapsed time, and
 the command for the next step; a dry run ends with the elapsed time alone, and
