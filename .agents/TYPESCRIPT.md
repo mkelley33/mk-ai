@@ -95,11 +95,13 @@ For code that talks to a database. Prisma is the default ORM, with MongoDB as th
     as part of the change.
   - Multi-document transactions need a replica set.
 
-## Linting
+## Linting and formatting
 
 - **Oxlint with eslint plugins**. `REACT.md` and `NEXTJS.md` say which plugins their projects add.
-- **One rule sorts imports:** `import/order` owns import order and auto-fixes it. Perfectionist sorts everything else
-  (object keys, union members, JSX props) with its own `sort-imports` rule off, so two sorters never fight.
+- **List every plugin when setting `plugins`:** the field replaces Oxlint's default set (`eslint`, `typescript`,
+  `unicorn`, `oxc`) instead of adding to it.
+- **Oxfmt formats the code and sorts its imports:** set `sortImports` in `.oxfmtrc.json`, where it is off by
+  default.
 - **A disabled rule carries its reason** on the same line as the disable comment.
 
 ## Testing

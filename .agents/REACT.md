@@ -43,7 +43,7 @@ and **Redux Toolkit** a large, complex one; ask which when the size is unclear.
 - **An Effect synchronizes with something outside React:** a subscription, a timer, a browser API, a third-party
   widget. Derived values are computed during render, and responses to user actions go in event handlers.
 - **Every subscribing Effect returns its cleanup.**
-- **Dependency arrays are complete.** When `react-hooks/exhaustive-deps` complains, restructure the code — move the
+- **Dependency arrays are complete.** When `react/exhaustive-deps` complains, restructure the code — move the
   value inside the Effect or outside the component — until the rule passes.
 
 ## Forms
@@ -97,8 +97,8 @@ React Hook Form holds form state and Zod validates it:
 
 ## Linting
 
-- Add `eslint-plugin-react`, `eslint-plugin-react-hooks`, and `eslint-plugin-jsx-a11y` to the flat config from
-  `TYPESCRIPT.md`. A Next.js project gets them another way (see `NEXTJS.md`).
+- **Enable Oxlint's built-in `react` and `jsx-a11y` plugins.** `react` carries the Hooks rules too.
+- **Turn `react/rules-of-hooks` on by name:** it sits in the pedantic category, which is off by default.
 
 ## Testing
 

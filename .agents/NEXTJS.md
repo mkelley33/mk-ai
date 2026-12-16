@@ -92,7 +92,4 @@ Auth.js is the default, configured in one `auth.ts` that exports `auth`, `handle
 
 ## Linting
 
-- **`eslint-config-next` supplies the plugins:** its flat config, with the Core Web Vitals rules, registers
-  `@next/eslint-plugin-next` together with the React, React Hooks, `jsx-a11y`, and import plugins. Add it to the
-  flat config from `TYPESCRIPT.md` and configure those plugins' rules without registering any of them a second
-  time, which flat config rejects.
+- **Enable Oxlint's built-in `nextjs` plugin,** beside the `react` and `jsx-a11y` plugins from `REACT.md`.
