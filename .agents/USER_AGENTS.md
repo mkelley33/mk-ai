@@ -22,8 +22,7 @@ are binding — when a rule cannot be followed, say so rather than silently work
 
 1. **All code is tested.** No feature, bug fix, or refactor ships without automated tests that would fail if the change
    were reverted.
-2. **All code is reviewed** by someone other than its author before merge — agent-written code included. Never approve
-   or merge your own work.
+2. **All code is reviewed** by the `/code-review` skill
 3. **Gates stay green.** Formatter, linter, type checker, and the full test suite pass before work is called done. Never
    bypass a hook or skip a check.
 4. **Reports are honest and verified.** Run the tests and the code path you changed — reading the diff is not
