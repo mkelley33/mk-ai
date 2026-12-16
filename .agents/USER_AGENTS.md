@@ -17,6 +17,11 @@ are binding — when a rule cannot be followed, say so rather than silently work
   history, or add AI attribution or `Co-authored-by` lines.
 - **Lessons:** when corrected, or on catching your own mistake, record the lesson in the repo's lessons structure or
   instructions file before continuing.
+- If working in TypeScript read `TYPESCRIPT.md` (a sibling of this file).
+- If working in React read `REACT.md` (a sibling of this file).
+- If working in Next.js read `NEXTJS.md` (a sibling of this file).
+- If working in Python read `PYTHON.md` (a sibling of this file).
+- The project `AGENTS.md` may have rules that contradict one of the above markdown files. If so, defer to the `AGENTS.md`
 
 ## Non-negotiables
 
