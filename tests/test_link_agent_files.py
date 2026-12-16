@@ -9,8 +9,13 @@ from linking.link_agent_files import run
 from mk_ai import main
 
 USER_AGENTS_TEXT = "user agents\n"
-COMPANION_TEXT = "companion\n"
-COMPANION = "CRITICAL_THINKING_PARTNER.md"
+COMPANIONS = (
+    "CRITICAL_THINKING_PARTNER.md",
+    "TYPESCRIPT.md",
+    "REACT.md",
+    "NEXTJS.md",
+    "PYTHON.md",
+)
 SKILL_NAMES = ("mk-pr", "mk-temp")
 OWN_FILE_TEXT = "my own instructions\n"
 
@@ -22,12 +27,18 @@ def add_skill(checkout: Path, name: str) -> None:
     (skill / "SKILL.md").write_text(f"# {name}\n")
 
 
+def companion_text(name: str) -> str:
+    """Give the text of one companion file, different for each file."""
+    return f"companion {name}\n"
+
+
 def make_checkout(root: Path) -> Path:
     """Build a fake checkout holding the agent files and two skills."""
     agents = root / ".agents"
     agents.mkdir(parents=True)
     (agents / "USER_AGENTS.md").write_text(USER_AGENTS_TEXT)
-    (agents / COMPANION).write_text(COMPANION_TEXT)
+    for name in COMPANIONS:
+        (agents / name).write_text(companion_text(name))
     for name in SKILL_NAMES:
         add_skill(root, name)
     return root
@@ -37,10 +48,10 @@ def link_destinations(home: Path) -> list[Path]:
     """List every destination that linking creates for the fake checkout."""
     return [
         home / ".agents" / "AGENTS.md",
-        home / ".agents" / COMPANION,
+        *(home / ".agents" / name for name in COMPANIONS),
         home / ".agents" / "skills",
         home / ".claude" / "CLAUDE.md",
-        home / ".claude" / COMPANION,
+        *(home / ".claude" / name for name in COMPANIONS),
         *(home / ".claude" / "skills" / name for name in SKILL_NAMES),
     ]
 
@@ -94,12 +105,14 @@ class TestLinking:
         assert (home / ".claude" / "CLAUDE.md").read_text() == USER_AGENTS_TEXT
 
     @pytest.mark.parametrize("agent_home", [".agents", ".claude"])
-    def test_companion_file_is_readable_from_each_agent_home(
-        self, checkout: Path, home: Path, agent_home: str
+    @pytest.mark.parametrize("companion", COMPANIONS)
+    def test_each_companion_file_is_readable_from_each_agent_home(
+        self, checkout: Path, home: Path, agent_home: str, companion: str
     ) -> None:
         run(checkout, home)
 
-        assert (home / agent_home / COMPANION).read_text() == COMPANION_TEXT
+        linked = home / agent_home / companion
+        assert linked.read_text() == companion_text(companion)
 
     @pytest.mark.parametrize("agent_home", [".agents", ".claude"])
     def test_every_skill_is_readable_from_each_agent_home(
@@ -119,8 +132,16 @@ class TestLinking:
         shared = home / ".agents"
         source = checkout / ".agents"
         assert (shared / "AGENTS.md").readlink() == source / "USER_AGENTS.md"
-        assert (shared / COMPANION).readlink() == source / COMPANION
         assert (shared / "skills").readlink() == source / "skills"
+
+    @pytest.mark.parametrize("companion", COMPANIONS)
+    def test_shared_companion_link_points_into_the_checkout(
+        self, checkout: Path, home: Path, companion: str
+    ) -> None:
+        run(checkout, home)
+
+        linked = home / ".agents" / companion
+        assert linked.readlink() == checkout / ".agents" / companion
 
     def test_claude_links_go_through_the_shared_agent_home(
         self, checkout: Path, home: Path
@@ -129,10 +150,18 @@ class TestLinking:
 
         claude = home / ".claude"
         assert (claude / "CLAUDE.md").readlink() == Path("../.agents/AGENTS.md")
-        assert (claude / COMPANION).readlink() == Path("../.agents") / COMPANION
         assert (claude / "skills" / "mk-pr").readlink() == Path(
             "../../.agents/skills/mk-pr"
         )
+
+    @pytest.mark.parametrize("companion", COMPANIONS)
+    def test_claude_companion_link_goes_through_the_shared_agent_home(
+        self, checkout: Path, home: Path, companion: str
+    ) -> None:
+        run(checkout, home)
+
+        linked = home / ".claude" / companion
+        assert linked.readlink() == Path("../.agents") / companion
 
     def test_folder_without_a_skill_file_gets_no_claude_link(
         self, checkout: Path, home: Path
@@ -297,10 +326,11 @@ class TestLinkingConflicts:
         conflicts = [line for line in result.lines if line.startswith("conflict: ")]
         assert len(conflicts) == 2
 
+    @pytest.mark.parametrize("companion", COMPANIONS)
     def test_source_missing_from_the_checkout_stops_linking(
-        self, checkout: Path, home: Path
+        self, checkout: Path, home: Path, companion: str
     ) -> None:
-        missing = checkout / ".agents" / COMPANION
+        missing = checkout / ".agents" / companion
         missing.unlink()
 
         result = run(checkout, home)
@@ -419,7 +449,8 @@ class TestUnlinking:
 
         source = checkout / ".agents"
         assert (source / "USER_AGENTS.md").read_text() == USER_AGENTS_TEXT
-        assert (source / COMPANION).read_text() == COMPANION_TEXT
+        for name in COMPANIONS:
+            assert (source / name).read_text() == companion_text(name)
         assert (source / "skills" / "mk-pr" / "SKILL.md").read_text() == "# mk-pr\n"
 
     def test_unlinking_a_home_that_was_never_linked_reports_not_linked(

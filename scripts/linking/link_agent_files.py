@@ -1,6 +1,6 @@
 """Link this repository's agent files into a person's agent homes.
 
-Linking makes the user agents file, its companion file, and the skills of this
+Linking makes the user agents file, its companion files, and the skills of this
 checkout appear under ``~/.agents`` and ``~/.claude`` as symbolic links, so
 agent tools read them straight from the repository. Unlinking removes them.
 
