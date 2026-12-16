@@ -14,7 +14,14 @@ CLAUDE_HOME = ".claude"
 USER_AGENTS_SOURCE = "USER_AGENTS.md"
 USER_AGENTS_LINK = "AGENTS.md"
 CLAUDE_INSTRUCTIONS_LINK = "CLAUDE.md"
-COMPANION_FILE = "CRITICAL_THINKING_PARTNER.md"
+# The companion files, which the user agents file names by these same names.
+COMPANION_FILES = (
+    "CRITICAL_THINKING_PARTNER.md",
+    "TYPESCRIPT.md",
+    "REACT.md",
+    "NEXTJS.md",
+    "PYTHON.md",
+)
 
 # What a link directly inside the Claude home stores to reach the shared home.
 SHARED_HOME_FROM_CLAUDE = Path("..") / SHARED_HOME
@@ -33,20 +40,24 @@ def desired_links(checkout: Path, home: Path) -> tuple[Link, ...]:
         home: The person's home folder.
 
     Returns:
-        The fixed links followed by one Claude skill link per skill.
+        The fixed links, which include one link per companion file in each
+        agent home, followed by one Claude skill link per skill.
     """
     source = checkout / SHARED_HOME
     shared = home / SHARED_HOME
     claude = home / CLAUDE_HOME
     fixed = (
         Link(shared / USER_AGENTS_LINK, source / USER_AGENTS_SOURCE),
-        Link(shared / COMPANION_FILE, source / COMPANION_FILE),
+        *(Link(shared / name, source / name) for name in COMPANION_FILES),
         Link(shared / SKILLS_FOLDER, skills_folder(checkout)),
         Link(
             claude / CLAUDE_INSTRUCTIONS_LINK,
             SHARED_HOME_FROM_CLAUDE / USER_AGENTS_LINK,
         ),
-        Link(claude / COMPANION_FILE, SHARED_HOME_FROM_CLAUDE / COMPANION_FILE),
+        *(
+            Link(claude / name, SHARED_HOME_FROM_CLAUDE / name)
+            for name in COMPANION_FILES
+        ),
     )
     skills = tuple(
         Link(claude / SKILLS_FOLDER / name, SHARED_SKILLS_FROM_CLAUDE_SKILLS / name)

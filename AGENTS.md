@@ -123,3 +123,10 @@ Ask for approval before:
   trouble. Where two neighbouring fields take different forms, expect one to
   be written like the other: check each value on its own, and say what to
   write instead.
+- **Put the version beside every claim in an agents file that a release can
+  change.** `NEXTJS.md` first said that caching was opt-in, and named
+  `updateTag`, with no version, though the stack it serves admits releases
+  where `fetch` caches by default and that function does not exist. Review
+  caught it. A rule read in every project meets every version of the tool:
+  say which version a behaviour starts at, or send the reader to the
+  installed version's documentation.

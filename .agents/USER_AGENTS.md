@@ -17,13 +17,17 @@ are binding — when a rule cannot be followed, say so rather than silently work
   history, or add AI attribution or `Co-authored-by` lines.
 - **Lessons:** when corrected, or on catching your own mistake, record the lesson in the repo's lessons structure or
   instructions file before continuing.
+- If working in TypeScript read `TYPESCRIPT.md` (a sibling of this file).
+- If working in React read `REACT.md` (a sibling of this file).
+- If working in Next.js read `NEXTJS.md` (a sibling of this file).
+- If working in Python read `PYTHON.md` (a sibling of this file).
+- The project `AGENTS.md` may have rules that contradict one of the above markdown files. If so, defer to the `AGENTS.md`
 
 ## Non-negotiables
 
 1. **All code is tested.** No feature, bug fix, or refactor ships without automated tests that would fail if the change
    were reverted.
-2. **All code is reviewed** by someone other than its author before merge — agent-written code included. Never approve
-   or merge your own work.
+2. **All code is reviewed** by the `/code-review` skill
 3. **Gates stay green.** Formatter, linter, type checker, and the full test suite pass before work is called done. Never
    bypass a hook or skip a check.
 4. **Reports are honest and verified.** Run the tests and the code path you changed — reading the diff is not

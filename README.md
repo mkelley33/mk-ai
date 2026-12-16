@@ -26,7 +26,7 @@ a command lists its options.
 
 ### 3. Link the agent files
 
-Linking makes this repository's user agents file, its companion file, and its
+Linking makes this repository's user agents file, its companion files, and its
 skills appear in your agent homes as symbolic links. **It affects every project
 on your machine, not only this one:** Claude will load this repository's user
 agents file as `~/.claude/CLAUDE.md` wherever you work.
@@ -35,14 +35,19 @@ agents file as `~/.claude/CLAUDE.md` wherever you work.
 uv run python scripts/mk_ai.py link
 ```
 
-| Link                                     | Points to                                |
-| ---------------------------------------- | ---------------------------------------- |
-| `~/.agents/AGENTS.md`                    | `.agents/USER_AGENTS.md` in this repo    |
-| `~/.agents/CRITICAL_THINKING_PARTNER.md` | the file of the same name in this repo   |
-| `~/.agents/skills`                       | `.agents/skills` in this repo            |
-| `~/.claude/CLAUDE.md`                    | `~/.agents/AGENTS.md`                    |
-| `~/.claude/CRITICAL_THINKING_PARTNER.md` | `~/.agents/CRITICAL_THINKING_PARTNER.md` |
-| `~/.claude/skills/<name>`, one per skill | `~/.agents/skills/<name>`                |
+| Link                                       | Points to                             |
+| ------------------------------------------ | ------------------------------------- |
+| `~/.agents/AGENTS.md`                      | `.agents/USER_AGENTS.md` in this repo |
+| `~/.agents/<file>`, one per companion file | `.agents/<file>` in this repo         |
+| `~/.agents/skills`                         | `.agents/skills` in this repo         |
+| `~/.claude/CLAUDE.md`                      | `~/.agents/AGENTS.md`                 |
+| `~/.claude/<file>`, one per companion file | `~/.agents/<file>`                    |
+| `~/.claude/skills/<name>`, one per skill   | `~/.agents/skills/<name>`             |
+
+The companion files are the ones the user agents file tells an agent to read
+only when a condition is met: `CRITICAL_THINKING_PARTNER.md`, and the language
+and framework rules in `TYPESCRIPT.md`, `REACT.md`, `NEXTJS.md`, and
+`PYTHON.md`.
 
 Nothing is copied, so an edit to a file in this repository takes effect
 everywhere at once.
@@ -86,9 +91,9 @@ first with `--unlink --dry-run`.
 - **Only from the primary checkout.** The script refuses to run from a linked
   git worktree, because its links would break when the worktree is removed. It
   tells you which folder to run it from.
-- **After moving this repository**, remove the three `~/.agents` links by hand
-  first. They point at the old location, so the script treats them as
-  conflicts.
+- **After moving this repository**, remove every link directly inside
+  `~/.agents` by hand first. They point at the old location, so the script
+  treats them as conflicts.
 
 ## Third-party skills
 
