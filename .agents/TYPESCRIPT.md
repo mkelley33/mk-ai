@@ -97,8 +97,7 @@ For code that talks to a database. Prisma is the default ORM, with MongoDB as th
 
 ## Linting
 
-- **ESLint 9 or later, flat config** (`eslint.config.*`), with `typescript-eslint`, `eslint-plugin-import`, and
-  `eslint-plugin-perfectionist`. `REACT.md` and `NEXTJS.md` say which plugins their projects add.
+- **Oxlint with eslint plugins**. `REACT.md` and `NEXTJS.md` say which plugins their projects add.
 - **One rule sorts imports:** `import/order` owns import order and auto-fixes it. Perfectionist sorts everything else
   (object keys, union members, JSX props) with its own `sort-imports` rule off, so two sorters never fight.
 - **A disabled rule carries its reason** on the same line as the disable comment.
