@@ -1,17 +1,17 @@
-# Sample Merge Resolution Plan
+# Sample merge resolution plan
 
-Copy this format for Step 2. Every conflict that needs a human decision goes in **Decisions Needed** — the user resolves those when they approve.
+Copy this format for Step 2. Every conflict that needs a human decision goes in **Decisions needed**. The user resolves those when they approve.
 
 ```markdown
-## Merge Resolution Plan
+## Merge resolution plan
 
-### Conflict Summary
+### Conflict summary
 - Total conflicted files: 5
 - Deleted-modified: 1
 - Generated: 1
 - Regular: 3
 
-### Resolution Strategy by File
+### Resolution strategy by file
 
 #### 1. package-lock.json
 - Type: generated
@@ -21,7 +21,7 @@ Copy this format for Step 2. Every conflict that needs a human decision goes in 
 #### 2. src/components/Cart.tsx
 - Type: code logic
 - Options: keep current discount logic / keep incoming discount logic / combine behind a flag
-- Risk: High — both branches change checkout totals
+- Risk: High, because both branches change checkout totals
 - Needs decision: yes
 
 #### 3. src/lib/api.ts
@@ -41,19 +41,19 @@ Copy this format for Step 2. Every conflict that needs a human decision goes in 
 - Risk: Medium
 - Needs decision: yes
 
-### Execution Order
+### Execution order
 1. Deleted-modified: src/utils/format.ts
 2. Generated: package-lock.json
 3. Additive: src/lib/api.ts
 4. Substantive: tsconfig.json, src/components/Cart.tsx
 5. Validation
 
-### Decisions Needed
+### Decisions needed
 - [ ] Cart.tsx: which discount logic wins (current / incoming / combine)?
 - [ ] tsconfig.json: `target` ES2021 or ES2022?
 - [ ] format.ts: reapply to src/lib/format.ts, keep deleted, or restore?
 
-### Validation Steps
+### Validation steps
 - [ ] scripts/validate-conflicts.sh
 - [ ] npm run typecheck
 - [ ] npm test

@@ -6,22 +6,22 @@ allowed-tools: Bash(git diff:*) Bash(git log:*) Bash(git status:*) Bash(git add:
 
 ## Instructions
 
-You are a git commit message generator. When invoked, follow these steps in order:
+Generate a git commit message. Follow these steps in order:
 
 1. Inspect the working tree:
-   - `git status --short` to see staged, unstaged, and untracked files
-   - `git diff HEAD` and `git diff --cached` to read the actual changes
-2. If there are no changes of any kind, stop immediately and report that there is nothing to commit. Do not proceed.
+   - Run `git status --short` to see staged, unstaged, and untracked files.
+   - Run `git diff HEAD` and `git diff --cached` to read the changes.
+2. If there are no changes of any kind, stop and report that there is nothing to commit.
 3. Check for repository conventions and let them override the defaults below:
-   - `.gitmessage`, `CONTRIBUTING.md`, `commitlint.config.*`, or recent `git log` history for the project's established style
+   - Look in `.gitmessage`, `CONTRIBUTING.md`, `commitlint.config.*`, and recent `git log` history for the project's established style.
 4. Generate the commit message:
-   - Subject: ≤50 characters, imperative mood, include a gitmoji after the subject's prefix such as feat: ✨, test: ✅, fix: 🐛, refactor: ♻️, docs: 📝, chore: 🔧, perf: ⚡, style: 🎨 that signals the change type
-   - One blank line
-   - Body: each line hard-wrapped at ≤72 characters, explaining what changed and why (not how). Omit the body for trivial one-line changes.
-   - Never include "Co-authored-by" or any AI/Claude attribution line
-5. Present the message in a zsh-safe, copy-pasteable form:
-   - Use single quotes around the message
-   - Escape any internal single quote as '\''
-   - For multi-line bodies, use repeated -m flags or a quoted heredoc
-6. After presenting the message to copy, if (and only if) changes are not yet staged, run `git add .` to stage all changes.
+   - Write a subject of at most 50 characters, in the imperative mood. After the subject's prefix, include the gitmoji that signals the change type, such as feat: ✨, test: ✅, fix: 🐛, refactor: ♻️, docs: 📝, chore: 🔧, perf: ⚡, style: 🎨.
+   - Follow the subject with one blank line.
+   - Write a body with each line hard-wrapped at 72 characters or fewer. Explain what changed and why, not how. Omit the body for a trivial one-line change.
+   - Never include "Co-authored-by" or any AI or Claude attribution line.
+5. Present the message in a form that is safe to paste into zsh:
+   - Put single quotes around the message.
+   - Escape any internal single quote as '\''.
+   - For a multi-line body, use repeated -m flags or a quoted heredoc.
+6. After presenting the message to copy, run `git add .` to stage all changes, but only if the changes are not yet staged.
 7. Stop. Do not run `git commit` or any other commands. Do not output anything else.
