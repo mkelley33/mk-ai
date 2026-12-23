@@ -130,3 +130,17 @@ Ask for approval before:
   caught it. A rule read in every project meets every version of the tool:
   say which version a behaviour starts at, or send the reader to the
   installed version's documentation.
+- **Check what a word does before cutting it from a rule.** A style pass over
+  the agents files dropped "clearly" from two rules as an idle adverb, turned
+  "no ambiguous content" into "add no ambiguous content", and wrote "network
+  responses" for "network". Each sentence read better, and each allowed
+  something the old one did not. Only a review that read old against new
+  found them. After rewording a rule, read both versions as the agent that
+  must obey them, and keep every word that sets a threshold or a scope.
+- **After changing what a skill produces or where it writes, search for every
+  other sentence that states it.** `mk-instructions` was changed to hand its
+  diagrams to `mk-diagrams`, which writes to another folder. The step was
+  updated, and the description, the opening paragraph, a later bullet, and
+  the README row still described the old output. Review caught all four.
+  Search the skill file and the README for the old folder and the old
+  product before calling the change done.

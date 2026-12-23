@@ -11,10 +11,10 @@ metadata:
 
 # mk-enable-skills
 
-Accepts a comma-separated list of skill names to enable.
-Enable specified skills by removing "_DISABLED" from the SKILL.md file in question.
-For example, `mk-prompt/SKILL_DISABLED.md` would become `mk-prompt/SKILL.md`.
-If the skill is symlinked, follow the symlink to the actual file and remove "_DISABLED" there instead.
+Accept a comma-separated list of skill names to enable.
+Enable each specified skill by removing "_DISABLED" from the name of its SKILL.md file.
+For example, `mk-prompt/SKILL_DISABLED.md` becomes `mk-prompt/SKILL.md`.
+If the skill is symlinked, follow the symlink to the real file and remove "_DISABLED" there instead.
 Use ONLY when the user explicitly requests to enable skills by name. Do not invoke automatically.
 
 ## Argument
@@ -23,4 +23,4 @@ Use ONLY when the user explicitly requests to enable skills by name. Do not invo
 |---|------|----------|---------|
 | 1 | `rawPrompt` | yes | `enable mk-prompt, mk-diagrams` |
 
-`rawPrompt` should contain a comma-separated list of the skills to enable. If not supplied, ask the user for it before proceeding.
+`rawPrompt` holds a comma-separated list of the skills to enable. If it is not supplied, ask the user for it before proceeding.

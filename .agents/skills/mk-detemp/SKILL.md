@@ -9,7 +9,7 @@ metadata:
 
 # mk-detemp
 
-Updates the name of the person to be credited in the project files and cleans up the README file with the specified project name. Removes the init-template script if it exists and makes related adjustments in the project files.
+Update the name of the person to be credited in the project files, and clean up the README file with the given project name. Remove the init-template script if it exists, and make the related adjustments in the project files.
 
 ## Usage
 
@@ -28,7 +28,5 @@ mk-detemp "Jane Smith" "another-project"
 
 ## Notes
 
-- The skill will automatically detect and remove common template files in the project.
-- It will also set the name of the person to be credited in the project files using the provided argument.
-- The skill requires the name of the person to be credited; omitting it will result in an error.
-- The skill also requires the project name for the README cleanup; omitting it will result in an error.
+- The skill detects and removes common template files in the project.
+- The skill requires both the name of the person to be credited and the project name. Omitting either is an error.
