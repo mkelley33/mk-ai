@@ -3,7 +3,8 @@ name: mk-instructions
 description: >
   Generates a comprehensive, runnable developer guide from the current session's branch
   changes. The guide covers setup, reproduction, teardown, and architecture, and is written
-  to docs/instructions/ as markdown plus PDFs rendered from Mermaid. Invoke ONLY when the
+  to docs/instructions/ as markdown plus a setup PDF rendered from Mermaid, with architecture
+  diagrams from /mk-diagrams. Invoke ONLY when the
   user explicitly asks to generate developer/setup/runbook instructions for work done on
   the current branch. Trigger on: "/mk-instructions", "make instructions for this
   feature", "write a setup runbook for these changes", "document how to set up and tear down
@@ -21,8 +22,8 @@ metadata:
 
 Produce a thorough developer guide for the work on the current branch. The guide says how to
 set the work up, run or reproduce it, tear it down, and understand its architecture. The
-output is a markdown file under `docs/instructions/`, with PDF architecture diagrams rendered
-from Mermaid.
+output is a markdown file under `docs/instructions/`, with a setup PDF rendered from Mermaid
+beside it and architecture diagrams from the `/mk-diagrams` skill.
 
 ---
 
@@ -67,11 +68,14 @@ If the user names a base branch, use it. Otherwise default to `main`. Do not pro
    environment variable names taken from the code. Never write a placeholder such as
    `<your value>` where a real name exists in the repo.
 
-5. **Generate Mermaid diagrams** for the architecture as the branch connects it, then render
-   each to PDF in the same `docs/instructions/` directory. See "Diagrams" below. Embed or
-   link the PDFs from the markdown.
+5. **Generate the architecture diagrams** with the `/mk-diagrams` skill. It diagrams the
+   system as a whole and writes the PDFs to `docs/architectural-diagrams/`. Pass it a prompt
+   that names what this branch adds or changes, so that it covers that work as well. Embed
+   or link the PDFs from the markdown.
 
-6. **Do not** add a "Co-authored-by" line, "Generated with Claude", or any AI attribution
+6. **Generate the setup PDF** as "Instructions to generate" describes below.
+
+7. **Do not** add a "Co-authored-by" line, "Generated with Claude", or any AI attribution
    anywhere in the file, commit, or diagrams.
 
 ---
@@ -121,8 +125,8 @@ Generate Mermaid source for the setup and requirements instructions for this fea
   render the `.mmd` to SVG first, then convert the SVG to PDF. If neither works, write the
   `.mmd` files, embed the diagrams as fenced ```mermaid blocks in the markdown, and tell the
   user that the PDF render step needs `@mermaid-js/mermaid-cli` installed locally.
-- Keep each diagram to one concern per file. Reference the diagrams from the Architecture
-  section with relative links.
+- Keep each `.mmd` file to one concern. Reference the architecture diagrams that
+  `/mk-diagrams` wrote from the Architecture section with relative links.
 
 ---
 
