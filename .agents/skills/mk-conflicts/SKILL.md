@@ -154,9 +154,7 @@ If tests fail: confirm each branch passes alone, then fix the interaction betwee
 git diff --cached
 git commit -m "Resolve merge conflicts: <key decisions>
 
-- <phase summaries / chosen winners per file>
-
-Co-Authored-By: Claude <noreply@anthropic.com>"
+- <phase summaries / chosen winners per file>"
 ```
 
 ## Quick Reference
