@@ -23,11 +23,7 @@ Resolve Git merge conflicts by showing both sides and letting the user decide. P
 
 ### Step 1: Assess
 
-```bash
-git status
-```
-
-Categorize every conflicted file. For each file, note its type and purpose, the nature of the conflict (content, deletion, or type change), its scope, and whether it is generated or hand-written.
+Run `git status`. Categorize every conflicted file. For each file, note its type and purpose, the nature of the conflict (content, deletion, or type change), its scope, and whether it is generated or hand-written.
 
 The conflict categories are regular (both modified), deleted-modified (DU, UD, DD, UA, AU), generated (lock files, Prisma client, codegen output, build artifacts), tests, imports and config, and binary.
 
@@ -47,13 +43,7 @@ Execution order:
 
 ### Step 3: Handle deleted-modified files
 
-Do this step only after approval. For DU, UD, DD, UA, and AU conflicts, run:
-
-```bash
-scripts/handle-deleted-modified.sh
-```
-
-The script backs up modified content with timestamps, finds likely relocation targets, writes an analysis report for each file, and clears the deletion state. Review the backups and reports to learn where the changes belong.
+Do this step only after approval. For DU, UD, DD, UA, and AU conflicts, run `scripts/handle-deleted-modified.sh`. The script backs up modified content with timestamps, finds likely relocation targets, writes an analysis report for each file, and clears the deletion state. Review the backups and reports to learn where the changes belong.
 
 ### Step 4: Execute
 
@@ -100,45 +90,13 @@ For detailed examples, see `references/patterns.md`. The Quick reference below s
 
 A file is generated if a tool or codegen produces it, it has a defining source, it has an auto-generated header, or `.gitattributes` flags it as generated. Common cases are lock files, `@prisma/client` output, GraphQL codegen, and compiled or bundled assets.
 
-Do not merge a generated file by hand. Pick either side, then regenerate:
-
-```bash
-git checkout --ours <file>   # or --theirs; doesn't matter
-```
-
-Regenerate from source. The commands for this stack come first:
-
-```bash
-# Lock files
-npm install                  # package-lock.json
-pnpm install                 # pnpm-lock.yaml
-yarn install                 # yarn.lock
-
-# Codegen / build
-npx prisma generate          # Prisma client
-npm run codegen              # GraphQL / other codegen
-npm run build                # bundled assets / .next
-
-# Other ecosystems
-cargo update                 # Cargo.lock
-bundle install               # Gemfile.lock
-poetry lock --no-update      # poetry.lock
-protoc ...                   # protobuf
-```
-
-```bash
-git add <file>
-```
+Do not merge a generated file by hand. Pick either side with `git checkout --ours <file>` or `--theirs`, since the choice does not matter. Regenerate the file from source with the command that `references/patterns.md` lists for it, then run `git add <file>`.
 
 If you are unsure whether a file is generated, check its header or ask the user before choosing between regenerating and merging by hand.
 
 ### Step 5: Validate markers
 
-```bash
-scripts/validate-conflicts.sh
-```
-
-The script checks for leftover markers (`<<<<<<<`, `=======`, `>>>>>>>`), unmerged paths, deleted-modified state, and merge-state files.
+Run `scripts/validate-conflicts.sh`. The script checks for leftover markers (`<<<<<<<`, `=======`, `>>>>>>>`), unmerged paths, deleted-modified state, and merge-state files.
 
 ### Step 6: Compile and test
 
@@ -159,7 +117,7 @@ git commit -m "Resolve merge conflicts: <key decisions>
 
 ## Quick reference
 
-For every row, present the options to the user; apply only their choice.
+For every row, present the options to the user and apply only their choice.
 
 | Conflict type    | Recommended (combine) option           | One-line explanation template                                                       |
 | ---------------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -175,21 +133,11 @@ For every row, present the options to the user; apply only their choice.
 
 ## Special scenarios
 
-**Binary.** A binary file cannot be merged. Offer current or incoming: `git checkout --ours <path>` or `--theirs`.
-
-**Mass rename or refactor against edits.** Offer two options. One accepts the structural rename and then reapplies the edits from the `handle-deleted-modified.sh` backups. The other keeps the edits in place. Let the user choose.
-
-**Submodules.** Run `git submodule status` and offer the candidate commits. Then run `cd <sub> && git checkout <commit> && cd - && git add <sub>`.
-
-**Both-added (AA).** Two files have the same name and different content. Offer to merge them if they have the same purpose, or to rename one if their purposes differ.
-
-**Whitespace-only.** Offer `git merge -Xignore-space-change <branch>`.
-
-**Persistent markers.** Run `git grep -n "<<<<<<< HEAD"`. Markers can be inside strings and comments, or be encoding artifacts.
+`references/patterns.md` says what to offer for a binary file, a mass rename or refactor against edits, submodules, both-added (AA) files, whitespace-only conflicts, and persistent markers.
 
 ## References
 
-- `references/patterns.md` has detailed examples for each conflict type, specific to this stack.
+- `references/patterns.md` has detailed examples for each conflict type, specific to this stack, the regeneration commands for generated files, and the special scenarios.
 - `references/sample-plan.md` has a full sample resolution plan.
 - `scripts/handle-deleted-modified.sh` and `scripts/validate-conflicts.sh` are the helper scripts.
 

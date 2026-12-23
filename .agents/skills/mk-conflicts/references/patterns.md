@@ -1,6 +1,6 @@
 # Resolution patterns
 
-These are detailed examples for each conflict type. The examples use TypeScript, React, Next.js, and Prisma, and the approach is the same in any language. **In every case, present the numbered options to the user and apply only their choice.** The combined version shown below is what Option 1 should produce for an additive conflict.
+These are detailed examples for each conflict type. The examples use TypeScript, React, Next.js, and Prisma, and the approach is the same in any language. **In every case, present the numbered options to the user and apply only their choice.** The combined version shown below is what Option 1 should produce for an additive conflict. The last two sections hold the regeneration commands for generated files and the special scenarios.
 
 ---
 
@@ -130,3 +130,43 @@ Present three options. Option 1, the recommended one, keeps all fields and uses 
 ## Documentation conflicts
 
 Documentation conflicts are usually additive. Option 1 is to combine all sections, remove repeated headings, and keep a single changelog ordering.
+
+---
+
+## Generated files
+
+Regenerate a generated file from source with the command for it. The commands for this stack come first:
+
+```bash
+# Lock files
+npm install                  # package-lock.json
+pnpm install                 # pnpm-lock.yaml
+yarn install                 # yarn.lock
+
+# Codegen / build
+npx prisma generate          # Prisma client
+npm run codegen              # GraphQL / other codegen
+npm run build                # bundled assets / .next
+
+# Other ecosystems
+cargo update                 # Cargo.lock
+bundle install               # Gemfile.lock
+poetry lock --no-update      # poetry.lock
+protoc ...                   # protobuf
+```
+
+---
+
+## Special scenarios
+
+**Binary.** A binary file cannot be merged. Offer current or incoming: `git checkout --ours <path>` or `--theirs`.
+
+**Mass rename or refactor against edits.** Offer two options. One accepts the structural rename and then reapplies the edits from the `handle-deleted-modified.sh` backups. The other keeps the edits in place. Let the user choose.
+
+**Submodules.** Run `git submodule status` and offer the candidate commits. Then run `cd <sub> && git checkout <commit> && cd - && git add <sub>`.
+
+**Both-added (AA).** Two files have the same name and different content. Offer to merge them if they have the same purpose, or to rename one if their purposes differ.
+
+**Whitespace-only.** Offer `git merge -Xignore-space-change <branch>`.
+
+**Persistent markers.** Run `git grep -n "<<<<<<< HEAD"`. Markers can be inside strings and comments, or be encoding artifacts.
