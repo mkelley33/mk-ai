@@ -30,8 +30,7 @@ git diff origin/${BASE_BRANCH:-main}...HEAD --stat
 
 If the user specifies a different base branch, such as `develop` or `staging`, substitute it for `main`.
 
-2. Generate the following for a GitHub pull request, for use in step 3:
----
+2. Generate the following for a GitHub pull request, for use in step 3. Follow the Rules section below.
 
 ```
 <title>
@@ -44,16 +43,6 @@ If the user specifies a different base branch, such as `develop` or `staging`, s
 ## Changes
 
 <!-- Bulleted list of the meaningful changes, grouped by area if helpful -->
-
----
-
-## Rules
-
-- **Title**: Use Conventional Commits format, such as `feat:`, `fix:`, `chore:`, or `refactor:`. Keep it to 72 characters or fewer, in the imperative mood, with no trailing period. Include the gitmoji that signals the change type, such as feat: ✨, test: ✅, fix: 🐛, refactor: ♻️, docs: 📝, chore: 🔧, perf: ⚡, style: 🎨.
-- **Summary**: Use plain language. Explain what changed and why, not how.
-- **Changes**: Group related changes. Skip trivial changes, such as formatting and lock file bumps, unless they are the entire point of the pull request.
-- Do **not** include a "Co-authored-by" line or any AI attribution.
-- Output only the markdown block above, with no preamble and no explanation.
 ```
 
 3. Push and open the pull request using the repo's nvm Node, which the husky hooks fired by `git push` need:
@@ -61,3 +50,13 @@ If the user specifies a different base branch, such as `develop` or `staging`, s
 source ~/.nvm/nvm.sh && nvm use && git push origin <branch-name>
 ```
 Then use `gh` to push the title, summary, and changes.
+
+## Rules
+
+These rules apply to what step 2 generates.
+
+- **Title**: Use Conventional Commits format, such as `feat:`, `fix:`, `chore:`, or `refactor:`. Keep it to 72 characters or fewer, in the imperative mood, with no trailing period. Include the gitmoji that signals the change type, such as feat: ✨, test: ✅, fix: 🐛, refactor: ♻️, docs: 📝, chore: 🔧, perf: ⚡, style: 🎨.
+- **Summary**: Use plain language. Explain what changed and why, not how.
+- **Changes**: Group related changes. Skip trivial changes, such as formatting and lock file bumps, unless they are the entire point of the pull request.
+- Do **not** include a "Co-authored-by" line or any AI attribution.
+- Output only the title block and the markdown block, with no preamble and no explanation.
