@@ -144,3 +144,10 @@ Ask for approval before:
   the README row still described the old output. Review caught all four.
   Search the skill file and the README for the old folder and the old
   product before calling the change done.
+- **Fetch the remote main before moving work off a local main.** Uncommitted
+  changes on a local main that was eight commits behind were moved to a new
+  branch and committed there. Two of the three commits repeated a fix the
+  remote main already had, and nothing showed it until the pull request was
+  about to open. The branch had to be rebuilt from the remote main. Before
+  branching, fetch, and compare each pending change with the remote main's
+  copy of its file.
