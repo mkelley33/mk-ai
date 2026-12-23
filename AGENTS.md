@@ -137,3 +137,10 @@ Ask for approval before:
   something the old one did not. Only a review that read old against new
   found them. After rewording a rule, read both versions as the agent that
   must obey them, and keep every word that sets a threshold or a scope.
+- **After changing what a skill produces or where it writes, search for every
+  other sentence that states it.** `mk-instructions` was changed to hand its
+  diagrams to `mk-diagrams`, which writes to another folder. The step was
+  updated, and the description, the opening paragraph, a later bullet, and
+  the README row still described the old output. Review caught all four.
+  Search the skill file and the README for the old folder and the old
+  product before calling the change done.
