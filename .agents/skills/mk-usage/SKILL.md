@@ -80,8 +80,8 @@ cheaper, not to read the table. Frame the verdict in one of two ways:
   example "the API would have cost 3.2x your subscription".
 
 Say that this is an **estimate**, and say why when it matters. It reflects
-only Claude Code logs (not chat or other clients), uses public list prices (no
-batch or other discounts), and treats prompt caching at standard multipliers. Do
+only Claude Code logs, not chat or other clients. It uses public list prices, with no
+batch or other discounts. It treats prompt caching at standard multipliers. Do
 not claim more precision than the estimate has.
 
 ## Keeping prices current

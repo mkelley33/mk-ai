@@ -53,7 +53,7 @@ Present three options. Option 1, the recommended one, is to keep all tests. Opti
 
 ## Configuration file conflicts
 
-Keys are additive. A conflicting value is a real decision, so always show current and incoming.
+Keys are additive. A conflicting value is a decision, so always show current and incoming.
 
 ```jsonc
 // tsconfig.json
