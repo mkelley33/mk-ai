@@ -141,4 +141,4 @@ For every row, present the options to the user and apply only their choice.
 - `references/sample-plan.md` has a full sample resolution plan.
 - `scripts/handle-deleted-modified.sh` and `scripts/validate-conflicts.sh` are the helper scripts.
 
-> Paths are relative to this skill's directory. Adjust them if your runner expects an absolute path, such as `.forge/skills/resolve-conflicts/...`.
+> Paths are relative to this skill's directory. Adjust them if your runner expects an absolute path, such as `.forge/skills/mk-conflicts/...`.

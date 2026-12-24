@@ -9,7 +9,7 @@ metadata:
   args: rawContent
 ---
 
-# fix-plagiarism
+# mk-plag
 
 Check `rawContent` for plagiarism of web sources. Rewrite each plagiarized passage so that it is no longer recognizable as plagiarized.
 

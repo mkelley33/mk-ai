@@ -3,7 +3,7 @@ name: mk-blog-blurb
 description: >-
   Generate a short blurb to post on social media, including LinkedIn,
   Facebook, Twitter, and Bluesky, about the blog post URL I pass in as an
-  argument. The blurb is concise and engaging. It includes a link to the blog
+  argument. The blurb is under 280 characters. It includes a link to the blog
   post and tags relevant to the content.
 disable-model-invocation: true
 ---
@@ -11,8 +11,8 @@ disable-model-invocation: true
 # mk-blog-blurb
 
 Generate a short blurb to post on social media, including LinkedIn, Facebook, Twitter, and Bluesky,
-about the blog post URL I pass in as an argument. The blurb is concise and engaging.
-It includes a link to the blog post and tags relevant to the content.
+about the blog post URL I pass in as an argument.
+The blurb includes a link to the blog post and tags relevant to the content.
 
 ## Instructions
 

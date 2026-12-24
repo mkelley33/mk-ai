@@ -1,7 +1,7 @@
 ---
 name: mk-instructions
 description: >
-  Generates a comprehensive, runnable developer guide from the current session's branch
+  Generates a runnable developer guide from the current session's branch
   changes. The guide covers setup, reproduction, teardown, and architecture, and is written
   to docs/instructions/ as markdown plus a setup PDF rendered from Mermaid, with architecture
   diagrams from /mk-diagrams. Invoke ONLY when the

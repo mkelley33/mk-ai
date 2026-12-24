@@ -16,7 +16,7 @@ Generate architectural diagrams and accompanying markdown documentation for the 
 |---|------|----------|---------|
 | 1 | `rawPrompt` | no | `focus on the checkout flow` |
 
-`rawPrompt` is optional. If supplied, treat it as additional instructions on what to diagram or emphasize, in addition to the diagrams listed below. If omitted, document the system as a whole. Do not prompt for it.
+`rawPrompt` is optional. If supplied, treat it as instructions on what to diagram or emphasize, in addition to the diagrams listed below. If omitted, document the system as a whole. Do not prompt for it.
 
 ## Output
 
