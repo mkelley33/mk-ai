@@ -136,7 +136,10 @@ Ask for approval before:
   responses" for "network". Each sentence read better, and each allowed
   something the old one did not. Only a review that read old against new
   found them. After rewording a rule, read both versions as the agent that
-  must obey them, and keep every word that sets a threshold or a scope.
+  must obey them, and keep every word that sets a threshold or a scope. A
+  comma can set a scope as well. A later pass over the skill files dropped
+  the one before "in addition to the diagrams listed below", and the phrase
+  then qualified one verb instead of the whole instruction.
 - **After changing what a skill produces or where it writes, search for every
   other sentence that states it.** `mk-instructions` was changed to hand its
   diagrams to `mk-diagrams`, which writes to another folder. The step was
